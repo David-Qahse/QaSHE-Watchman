@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<meta name="wm-release" content="R76 2026-11-28"><meta charset="UTF-8">
+<meta name="wm-release" content="R79 2026-12-02"><meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>QaSHE Watchman</title>
 <link rel="manifest" href="manifest.json">
@@ -4278,6 +4278,7 @@ const RENDERERS = {
           <div class="field"><label>Warranty expires</label><input type="date" id="asf-warranty"></div>
           <div class="field"><label>Certificate type (if any)</label><input id="asf-cert-type" placeholder="e.g. Load Test Certificate"></div>
           <div class="field"><label>Certificate expiry</label><input type="date" id="asf-cert-expiry"></div>
+          <div class="field"><label>Remind me on (optional)</label><input type="date" id="asf-cert-remind"><div style="font-size:11px;color:var(--text-faint);margin-top:3px;">The date the renewal reminder reaches you. Blank = 30 days before expiry.</div></div>
           <div class="field"><label>Certificate number (optional)</label><input id="asf-cert-number" placeholder="e.g. LT-2026-0457"></div>
           <div class="field span2"><label>Copy of the certificate (PDF or photo)</label><input type="file" id="asf-cert-file" accept="application/pdf,image/*"><div style="font-size:11px;color:var(--text-faint);margin-top:3px;">Load test, pressure test, calibration and similar. The copy and expiry date appear on the register and on the asset page, and a renewal task is created before it expires. Inspection and safe operating procedures are linked on the asset page after it is created.</div></div>
         </div>
@@ -19943,14 +19944,14 @@ async function openFiveSDetail(id){
               </div>
             ` : `
               <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
-                <select id="fsi-result-${it.id}" style="border:1px solid var(--border); border-radius:6px; padding:6px 8px; font-size:12.5px;">
+                <select id="fsi-result-${it.id}" onchange="saveFiveSItemResult('${it.id}',true)" style="border:1px solid var(--border); border-radius:6px; padding:6px 8px; font-size:12.5px;">
                   <option value="">Not scored</option>
                   <option value="conforms" ${it.result==='conforms'?'selected':''}>Conforms</option>
                   <option value="observation" ${it.result==='observation'?'selected':''}>Observation</option>
                   <option value="nonconformance" ${it.result==='nonconformance'?'selected':''}>Nonconformance</option>
                 </select>
-                <input type="text" id="fsi-notes-${it.id}" placeholder="Notes" value="${(it.notes||'').replace(/"/g,'&quot;')}" style="flex:1; min-width:160px; border:1px solid var(--border); border-radius:6px; padding:6px 8px; font-size:12.5px;">
-                <button class="btn-small" onclick="saveFiveSItemResult('${it.id}')">Save</button>
+                <input type="text" id="fsi-notes-${it.id}" placeholder="Notes" value="${(it.notes||'').replace(/"/g,'&quot;')}" onchange="saveFiveSItemResult('${it.id}',true)" style="flex:1; min-width:160px; border:1px solid var(--border); border-radius:6px; padding:6px 8px; font-size:12.5px;">
+                <span id="fsi-st-${it.id}" style="font-size:11.5px; font-weight:700; color:var(--text-faint); min-width:64px;">${it.result?'Saved ✓':''}</span>
               </div>
             `}
           </div>
@@ -19997,15 +19998,23 @@ window.sendFiveSUpdateLink = async function(inspId){
 
 window.closeFiveSDetail = function(){ document.getElementById('fives-detail-slot').innerHTML = ''; };
 
-window.saveFiveSItemResult = async function(itemRowId){
-  const result = document.getElementById('fsi-result-'+itemRowId).value || null;
-  const notes = document.getElementById('fsi-notes-'+itemRowId).value.trim();
-  const { error } = await STATE.supabase.from('five_s_inspection_items').update({ result, notes }).eq('id', itemRowId);
-  if(error){ toast('Could not save: ' + error.message, 'error'); return; }
-  toast('Saved.', 'success');
+// Saves automatically when a result or note changes (quiet = no toast, just a tick beside the item)
+window.saveFiveSItemResult = async function(itemRowId, quiet){
+  const rEl = document.getElementById('fsi-result-'+itemRowId), nEl = document.getElementById('fsi-notes-'+itemRowId);
+  if(!rEl || !nEl) return true;
+  const st = document.getElementById('fsi-st-'+itemRowId);
+  if(st){ st.textContent = 'Saving…'; st.style.color = 'var(--text-faint)'; }
+  const { error } = await STATE.supabase.from('five_s_inspection_items').update({ result: rEl.value || null, notes: nEl.value.trim() }).eq('id', itemRowId);
+  if(error){ if(st){ st.textContent = 'Not saved'; st.style.color = 'var(--red)'; } toast('Could not save: ' + error.message, 'error'); return false; }
+  if(st){ st.textContent = 'Saved ✓'; st.style.color = 'var(--green)'; }
+  if(!quiet) toast('Saved.', 'success');
+  return true;
 };
 
 window.completeFiveSInspection = async function(id){
+  // save every answer on screen first, so nothing typed is lost
+  const ids = Array.from(document.querySelectorAll('[id^="fsi-result-"]')).map(e=>e.id.replace('fsi-result-',''));
+  for(const rid of ids){ const ok = await window.saveFiveSItemResult(rid, true); if(!ok) return; }
   const { error } = await STATE.supabase.from('five_s_inspections').update({ status:'completed', actual_date: todayISO() }).eq('id', id);
   if(error){ toast('Could not complete the inspection: ' + error.message, 'error'); return; }
   await loadFiveSInspections();
@@ -30340,11 +30349,20 @@ window.supSendQuestionnaire = async function(sid){
   if(r) r.innerHTML = `<div class="link-box" style="margin-top:10px;"><div style="font-size:12px;font-weight:700;margin-bottom:6px;color:${ok?'var(--green)':'var(--red)'};">${ok?'✓ Emailed to '+escapeHtml(to):'Could not email automatically ('+escapeHtml(STATE._lastEmailError||'unknown')+'): send this link yourself'}</div><div class="link-box-row"><input type="text" readonly id="sq-link-${q.id}" value="${link}"><button class="btn-small primary" onclick="copyApprLink('sq-link-${q.id}')">Copy</button></div></div>`;
   renderSuppliersTable();
 };
-window.supViewQuestionnaire = function(qid){
+window.supViewQuestionnaire = async function(qid){
   const q = (STATE.supplierQs||[]).find(x=>x.id===qid); if(!q) return; const s = supplierById(q.supplier_id)||{name:''};
+  let sqFiles = []; try{ const fr = await STATE.supabase.from('supplier_questionnaire_files').select('*').eq('questionnaire_id', qid).order('created_at',{ascending:true}); sqFiles = fr.data||[]; }catch(e){}
   let sec = '';
-  const body = (q.questions||[]).map(x=>{ const a = (q.answers||{})[x.id]; const h = x.section!==sec ? (sec=x.section, `<h4 style="margin:14px 0 4px;color:#D50000;">${escapeHtml(x.section)}</h4>`) : ''; return h + `<div style="border-top:1px solid #eee;padding:6px 0;"><div style="font-size:12px;color:#666;">${escapeHtml(x.question_text)}</div><div style="font-weight:700;">${String(a??'').trim()!=='' ? escapeHtml(String(a)) : '<span style="color:#D50000;font-weight:400;">No answer</span>'}</div></div>`; }).join('');
+  const body = (q.questions||[]).map(x=>{ const a = (q.answers||{})[x.id]; const h = x.section!==sec ? (sec=x.section, `<h4 style="margin:14px 0 4px;color:#D50000;">${escapeHtml(x.section)}</h4>`) : ''; return h + `<div style="border-top:1px solid #eee;padding:6px 0;"><div style="font-size:12px;color:#666;">${escapeHtml(x.question_text)}</div><div style="font-weight:700;">${String(a??'').trim()!=='' ? escapeHtml(String(a)) : '<span style="color:#D50000;font-weight:400;">No answer</span>'}</div>${sqFiles.filter(f=>f.question_id===x.id).map(f=>`<div style="font-size:12.5px;margin-top:3px;">📎 <a href="#" onclick="supOpenEvidence('${f.id}');return false;" style="font-weight:700;">${escapeHtml(f.file_name)}</a></div>`).join('')}</div>`; }).join('');
   roShell(`${roXBtn}<div class="ro-head"><h2>${escapeHtml(s.name)}: onboarding questionnaire</h2></div><div class="ro-body"><p style="font-size:12.5px;color:#555;">${q.status==='completed'?'Completed':'Not yet submitted'}${q.respondent_name?' by '+escapeHtml(q.respondent_name):''} · ${supQProgress(q)}% answered</p>${body}<div style="margin-top:14px;"><button class="btn-small" onclick="window.print()">Print</button></div></div>`);
+};
+
+window.supOpenEvidence = async function(fid){
+  const r = await STATE.supabase.from('supplier_questionnaire_files').select('storage_path,file_name').eq('id',fid).single();
+  if(r.error||!r.data){ toast('Could not find the file.','error'); return; }
+  const u = await STATE.supabase.storage.from('supplier-questionnaire-evidence').createSignedUrl(r.data.storage_path, 120, { download: r.data.file_name });
+  if(u.error||!u.data){ toast('Could not open the file: '+(u.error&&u.error.message),'error'); return; }
+  window.open(u.data.signedUrl,'_blank');
 };
 
 /* ============================================================================
@@ -30428,6 +30446,9 @@ async function renderSupQPage(token){
   const { data: info } = await STATE.supabase.rpc('sq_public_info', { p_token: token });
   if(!info || !info.ok){ pubBad(ov, 'This questionnaire link is not valid'); return; }
   const qs = info.questions||[]; const ans = Object.assign({}, info.answers||{}); let who = info.respondent_name || '';
+  let files = []; try{ const fr = await STATE.supabase.rpc('sq_public_files', { p_token: token }); files = Array.isArray(fr.data) ? fr.data : []; }catch(e){ files = []; }
+  let upMsg = {};
+  const kb = n => n>=1048576 ? (n/1048576).toFixed(1)+' MB' : Math.max(1,Math.round((n||0)/1024))+' KB';
   if(info.status === 'completed'){ ov.innerHTML = PUB_CSS + `<div class="pb"><div class="w">${pubHero(info,'Supplier onboarding','Thank you',info.supplier_name)}<div class="card" style="text-align:center;"><div style="font-size:60px;">✅</div><h2>Your questionnaire has been submitted.</h2><p style="color:#555;">${PE(info.organisation_name)} will be in touch if anything further is needed.</p></div></div></div>`; return; }
   const pct = () => qs.length ? Math.round(qs.filter(x=>String(ans[x.id]??'').trim()!=='').length/qs.length*100) : 0;
   const field = x => { const v = PE(ans[x.id]??''); const id = 'sqf-'+x.id;
@@ -30435,11 +30456,37 @@ async function renderSupQPage(token){
     if(x.answer_type==='number') return `<input type="number" id="${id}" value="${v}" oninput="sqSet('${x.id}',this.value)">`;
     if(x.answer_type==='date') return `<input type="date" id="${id}" value="${v}" oninput="sqSet('${x.id}',this.value)">`;
     return `<textarea id="${id}" rows="2" oninput="sqSet('${x.id}',this.value)">${v}</textarea>`; };
+  const evid = x => { const fl = files.filter(f=>f.question_id===x.id);
+    return `<div style="margin-top:8px;padding:8px 10px;background:#f7f7f7;border-radius:10px;">
+      <div style="font-size:12px;font-weight:800;color:#555;">Supporting evidence (optional): certificates, policies, proof</div>
+      ${fl.map(f=>`<div style="display:flex;justify-content:space-between;gap:8px;font-size:13px;padding:4px 0;"><span>📎 ${PE(f.file_name)} <span style="color:#888">(${kb(f.file_size)})</span></span><a href="#" onclick="sqFileDel('${f.id}');return false;" style="color:#D50000;font-weight:800;">Remove</a></div>`).join('')}
+      <div style="margin-top:6px;"><input type="file" multiple accept=".pdf,.jpg,.jpeg,.png,.webp,.doc,.docx,.xls,.xlsx" onchange="sqFileAdd('${x.id}',this)" style="font-size:13px;padding:6px;"></div>
+      ${upMsg[x.id] ? `<div style="font-size:12px;font-weight:700;margin-top:4px;color:${upMsg[x.id][0]==='!'?'#D50000':'#555'}">${PE(upMsg[x.id].replace(/^!/,''))}</div>` : ''}
+      <div style="font-size:11px;color:#888;margin-top:3px;">PDF, image, Word or Excel. Up to 5 files per question, 10 MB each.</div></div>`; };
+  const redraw = () => { const y = window.scrollY; draw(); window.scrollTo(0,y); };
+  window.sqFileAdd = async (qid, inp) => {
+    const list = Array.from(inp.files||[]); if(!list.length) return;
+    for(const f of list){
+      if(files.filter(z=>z.question_id===qid).length >= 5){ upMsg[qid] = '!Maximum 5 files per question.'; break; }
+      if(f.size > 10485760){ upMsg[qid] = '!' + f.name + ' is larger than 10 MB.'; continue; }
+      upMsg[qid] = 'Uploading ' + f.name + '…'; redraw();
+      const safe = f.name.replace(/[^A-Za-z0-9._-]+/g,'_').slice(-90);
+      const path = `${info.organisation_id}/${token}/${qid}/${Date.now()}-${safe}`;
+      const up = await STATE.supabase.storage.from('supplier-questionnaire-evidence').upload(path, f, { contentType: f.type || 'application/octet-stream' });
+      if(up.error){ upMsg[qid] = '!Could not upload ' + f.name + ': ' + up.error.message; continue; }
+      const r = await STATE.supabase.rpc('sq_public_file_add', { p_token: token, p_question: qid, p_path: path, p_name: f.name, p_size: f.size, p_type: f.type || '' });
+      if(r.data && r.data.ok){ upMsg[qid] = ''; }
+      else upMsg[qid] = '!' + ((r.data && r.data.error) || 'Could not record the file');
+    }
+    const fr = await STATE.supabase.rpc('sq_public_files', { p_token: token }); files = Array.isArray(fr.data) ? fr.data : files;
+    redraw();
+  };
+  window.sqFileDel = async id => { if(!confirm('Remove this file?')) return; await STATE.supabase.rpc('sq_public_file_remove', { p_token: token, p_id: id }); files = files.filter(f=>f.id!==id); redraw(); };
   const bar = () => { const p = pct(); const b = document.getElementById('sq-fill'); if(b){ b.style.width = p+'%'; document.getElementById('sq-pct').textContent = p+'% complete'; } };
   const draw = () => {
     let sec = '', html = '';
     qs.forEach((x,i)=>{ if(x.section!==sec){ if(sec) html += '</div>'; sec = x.section; html += `<div class="card"><h3>${PE(sec)}</h3>`; }
-      html += `<div class="qrow"><div class="q">${i+1}. ${PE(x.question_text)}${x.is_required?' <span style="color:#D50000">*</span>':''}</div>${field(x)}</div>`; });
+      html += `<div class="qrow"><div class="q">${i+1}. ${PE(x.question_text)}${x.is_required?' <span style="color:#D50000">*</span>':''}</div>${field(x)}${evid(x)}</div>`; });
     if(sec) html += '</div>';
     ov.innerHTML = PUB_CSS + `<div class="pb"><div class="w">${pubHero(info,'Supplier onboarding', info.supplier_name, `Questionnaire from ${info.organisation_name}. Save and come back any time.`)}
       <div class="bar"><div style="display:flex;justify-content:space-between;font-size:12px;font-weight:800;margin-bottom:4px;"><span>Progress</span><span id="sq-pct">${pct()}% complete</span></div><div class="track"><div class="fill" id="sq-fill" style="width:${pct()}%"></div></div></div>
@@ -44209,7 +44256,7 @@ ask:'How do you control who has access to what?'};
       const { data: old } = await STATE.supabase.from('tasks').select('id').eq('linked_type', 'asset_certificate').in('linked_id', prior.length ? prior : ['00000000-0000-0000-0000-000000000000']).neq('status', 'done');
       if((old||[]).length) await STATE.supabase.from('tasks').update({ status: 'done', completed_at: new Date().toISOString() }).in('id', old.map(t => t.id));
       if(f.expiry){
-        let due = addDays(f.expiry, -30); if(due < todayISO()) due = todayISO();
+        let due = f.remind || addDays(f.expiry, -30); if(due < todayISO()) due = todayISO();
         await STATE.supabase.from('tasks').insert({ organisation_id: STATE.org.id, title: `Renew ${f.type}: ${a.ref_code} ${a.description}`.slice(0, 150),
           description: `The ${f.type} for ${a.ref_code} (${a.description}) expires on ${f.expiry}. Arrange the test or calibration and upload the new certificate on the asset page.`,
           linked_type: 'asset_certificate', linked_id: row.id, assignee_id: STATE.user.id, personnel_id: a.responsible_person_id || null, priority: 'high', due_date: due, created_by: STATE.user.id });
@@ -44221,13 +44268,21 @@ ask:'How do you control who has access to what?'};
   window.assetUploadCert = async function(assetId){
     const a = assetById(assetId); if(!a) return;
     const g = k => (document.getElementById('ac-' + k) || {}).value || '';
-    const type = g('type').trim(), expiry = g('expiry'), fi = document.getElementById('ac-file'), file = fi && fi.files && fi.files[0];
+    const fi = document.getElementById('ac-file'), file = fi && fi.files && fi.files[0];
+    // AI reads the certificate first: it fills blank fields and flags anything that does not match the asset
+    if(file){
+      const set = (id, v) => { const el = document.getElementById(id); if(el && !el.value && v) el.value = v; };
+      const chk = await window.wmAiCertCheck(file, { description: a.description, serial: a.serial_number, make: a.make_model }, { type: g('type').trim(), number: g('number').trim(), expiry: g('expiry') }, true);
+      if(chk && chk.fill){ set('ac-type', chk.fill.type); set('ac-number', chk.fill.number); set('ac-issuer', chk.fill.issuer); set('ac-issued', chk.fill.issued); set('ac-expiry', chk.fill.expiry); }
+      if(chk && chk.cancel) return;
+    }
+    const type = g('type').trim(), expiry = g('expiry');
     if(!type){ toast('Enter the certificate type, for example Load Test Certificate.', 'error'); return; }
     if(!expiry){ toast('Enter the expiry date so Watchman can flag it before it lapses.', 'error'); return; }
     if(!file){ toast('Choose the certificate file (PDF or photo).', 'error'); return; }
     showLoader('Saving the certificate…');
     try {
-      await saveCertificate(a, { type, number: g('number').trim(), issuer: g('issuer').trim(), issued: g('issued'), expiry, file });
+      await saveCertificate(a, { type, number: g('number').trim(), issuer: g('issuer').trim(), issued: g('issued'), expiry, file, remind: g('remind') });
       await assetRefresh(assetId); toast('Certificate saved. The previous one is kept in the history.', 'success');
     } catch(e){ toast(e.message, 'error'); }
     finally { hideLoader(); }
@@ -44262,13 +44317,17 @@ ask:'How do you control who has access to what?'};
       const g = id => (document.getElementById(id) || {});
       const type = (g('asf-cert-type').value || '').trim(), expiry = g('asf-cert-expiry').value || '', number = (g('asf-cert-number').value || '').trim();
       const file = g('asf-cert-file').files && g('asf-cert-file').files[0];
-      const desc = (g('asf-description').value || '').trim();
+      const desc = (g('asf-description').value || '').trim(), remind = g('asf-cert-remind').value || '';
+      if(file && desc){
+        const chk = await window.wmAiCertCheck(file, { description: desc, serial: (g('asf-serial').value || '').trim(), make: (g('asf-makemodel').value || '').trim() }, { type, number, expiry }, false);
+        if(chk && chk.cancel) return;
+      }
       const before = new Set((STATE.assets||[]).map(x => x.id));
       const r = await _sa.apply(this, arguments);
       try {
         if(type && (file || expiry)){
           const fresh = (STATE.assets||[]).filter(x => !before.has(x.id) && x.description === desc).pop();
-          if(fresh){ await saveCertificate(fresh, { type, number, expiry, file }); await loadAssetCerts(); renderAssetsTable(); toast('Certificate recorded against ' + fresh.ref_code + '.', 'success'); if(g('asf-cert-file').value) g('asf-cert-file').value = ''; }
+          if(fresh){ await saveCertificate(fresh, { type, number, expiry, file, remind }); await loadAssetCerts(); renderAssetsTable(); toast('Certificate recorded against ' + fresh.ref_code + '.', 'success'); if(g('asf-cert-file').value) g('asf-cert-file').value = ''; }
         }
       } catch(e){ toast('The asset was added, but the certificate could not be saved: ' + e.message, 'error'); }
       return r;
@@ -44463,7 +44522,9 @@ ask:'How do you control who has access to what?'};
           <div class="field"><label>Issued by</label><input id="ac-issuer" placeholder="Testing body or inspector"></div>
           <div class="field"><label>Issue date</label><input type="date" id="ac-issued"></div>
           <div class="field"><label>Expiry date</label><input type="date" id="ac-expiry"></div>
+          <div class="field"><label>Remind me on (optional)</label><input type="date" id="ac-remind"><div style="font-size:11px;color:var(--text-faint);margin-top:3px;">Blank = 30 days before expiry.</div></div>
           <div class="field"><label>Certificate file (PDF or photo)</label><input type="file" id="ac-file" accept="application/pdf,image/*"></div></div>
+        <div style="font-size:11.5px;color:var(--text-faint);margin:2px 0 8px;">When you save, the AI assistant reads PDF and Word certificates and checks them against this asset. You decide whether to keep it.</div>
         <button class="btn-small primary" onclick="assetUploadCert('${a.id}')">Save certificate</button></div>` : ''}
       ${hist.length ? `<div style="margin-top:14px;"><div style="font-size:12px;font-weight:700;margin-bottom:4px;">Certificate history</div>
         <table><tr><th>Type</th><th>Number</th><th>Issued</th><th>Expired</th><th>Uploaded</th><th></th></tr>
@@ -54543,6 +54604,7 @@ Likelihood and impact are whole numbers from 1 to 5.`;
     const cmp = (x, y) => String(x.num).localeCompare(String(y.num), undefined, { numeric:true });
     return { a:a.sort(cmp), b:b.sort(cmp) };
   }
+  window.wmMrRows = () => { const r = rows50(); return r.a.concat(r.b); };
   function filtered(){
     const q = ((document.getElementById('mr2-q') || {}).value || '').toLowerCase().trim(), d = (document.getElementById('mr2-dept') || {}).value || '', s = (document.getElementById('mr2-src') || {}).value || '', st = (document.getElementById('mr2-st') || {}).value || '';
     const f = r => (!d || r.dept === d) && (!s || r.src === s) && (!st || r.status === st) && (!q || (r.num + ' ' + r.title).toLowerCase().includes(q));
@@ -57020,6 +57082,8 @@ W.asset_watchman.ask = 'Can you show a client how the condition of their equipme
     ['R74','2026-11-28','Open straight from the email','Links in document, task and reminder emails now open the item itself. Reviewers and approvers get a Document Review page with every section, a comment or recommended change box under each, and Submit (the other parties are emailed your recommendations). Tasks open on a page where you set the status, add a progress note and comment. Reminder digests link to each item.',['documents','tasks'],LIVE],
     ['R75','2026-11-28','Customer, assets and water treatment joined up; print quality','Water Treatment registers restyled like Customer Management; a customer opens its own page with details and every plant at its sites. Customer satisfaction shows per customer on every line, on the Customers page, the compliance dashboard and the management review. Prints now have proper page margins (no browser date or web address), thin light-grey Plain tables, wide registers on landscape, and the Risk and Opportunity register and record show inherent and residual ratings in colour.',['all'],LIVE],
     ['R76','2026-11-28','Approved print from the person\'s profile; appraisal built from the approved KPI document','The person\'s profile has an Open approved print button beside the published job description and KPI and Appraisal document. An appraisal shows the approved KPI and job description it was built from (with print), the emailed link names the approved KPI document and revision, and the questionnaire page opens with that document displayed.',['personnel','all'],LIVE],
+    ['R78','2026-12-02','Supplier evidence, 5S autosave, department register','Suppliers upload evidence for each onboarding question; 5S inspection answers save automatically; Master Documents Register by department; reference numbers no longer fail at 1000; Manage questions opens in front.',['suppliers','five_s','documents'],REC],
+    ['R79','2026-12-02','Assets: forms by asset type, reminder date, AI certificate check, automatic nonconformances','The new asset form changes with the type of asset (forklift, first aid box, fire equipment and others). Choose the date the load test or renewal reminder arrives. The AI assistant reads PDF and Word certificates and flags mismatches. Every failed inspection item raises its own nonconformance with the inspection photos.',['assets'],REC],
   ];
   const has = m => { try{ return m === 'all' || (typeof orgHasModule === 'function' ? orgHasModule(m) !== false : true); }catch(e){ return true; } };
   function relevant(){ const inc = wmInception(); return WM_PLATFORM_CHANGES.filter(c => c[1] >= inc && c[4].some(has)); }
@@ -58737,6 +58801,271 @@ W.asset_watchman.ask = 'Can you show a client how the condition of their equipme
       return r;
     };
   }catch(e){ console.warn(e); }
+})();
+
+
+/* =====================================================================
+   R78: Master Documents Register by department. Tiles with a document count for each department;
+   clicking a tile opens that department's register in its own window (search, print, Excel, open a document).
+   ===================================================================== */
+(function(){
+  const E = s => escapeHtml(String(s == null ? '' : s));
+  const css = document.createElement('style');
+  css.textContent = `
+  .dpt-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:12px;margin-top:12px}
+  .dpt-tile{background:#fff;border:1px solid var(--border);border-radius:14px;padding:14px 16px;cursor:pointer;transition:.15s;text-align:left;font-family:inherit}
+  .dpt-tile:hover{border-color:var(--brand,#D50000);box-shadow:0 6px 18px rgba(0,0,0,.08);transform:translateY(-1px)}
+  .dpt-tile b{display:block;font-size:30px;line-height:1;color:var(--text)}
+  .dpt-tile span{display:block;margin-top:6px;font-size:12.5px;font-weight:800;letter-spacing:.02em}
+  .dpt-tile small{display:block;margin-top:3px;font-size:11px;color:var(--text-faint)}
+  #dpt-overlay{position:fixed;inset:0;z-index:8800;background:rgba(14,16,22,.76);overflow:auto;padding:28px 18px 56px;box-sizing:border-box}
+  #dpt-overlay .dpt-win{max-width:1180px;margin:0 auto;background:var(--bg-card,#fff);border-radius:16px;padding:20px 22px;box-shadow:0 24px 70px rgba(0,0,0,.4)}
+  `;
+  document.head.appendChild(css);
+  const rows = () => { try{ return window.wmMrRows ? window.wmMrRows() : []; }catch(e){ return []; } };
+  const byDept = () => { const m = {}; rows().forEach(r => { (m[r.dept || 'Unfiled'] = m[r.dept || 'Unfiled'] || []).push(r); }); return m; };
+
+  function panel(){
+    const m = byDept(), names = Object.keys(m).sort((a,b) => a === 'Unfiled' ? 1 : b === 'Unfiled' ? -1 : a.localeCompare(b));
+    const total = names.reduce((t,n) => t + m[n].length, 0);
+    return `<div class="detail-card" id="dpt-panel" style="margin-top:14px;">
+      <div class="panel-head" style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;"><h3>Documents by department</h3><span style="font-size:12px;color:var(--text-faint);">${total} documents in ${names.length} department${names.length===1?'':'s'}. Click a department to open its register.</span></div>
+      <div class="dpt-grid">${names.map(n => { const k = m[n], ty = new Set(k.map(r => r.type).filter(Boolean)).size;
+        return `<button class="dpt-tile" onclick="wmDeptOpen(${E(JSON.stringify(n)).replace(/"/g,'&quot;')})"><b>${k.length}</b><span>${E(n)}</span><small>${ty} document type${ty===1?'':'s'}</small></button>`; }).join('')}</div></div>`;
+  }
+  function inject(){
+    const root = document.getElementById('mr2-root'); if(!root) return;
+    const old = document.getElementById('dpt-panel'); if(old) old.remove();
+    const first = root.querySelector('.detail-card'); if(first) first.insertAdjacentHTML('afterend', panel());
+  }
+  { const o = window.renderMasterRegisterPage;
+    if(typeof o === 'function') window.renderMasterRegisterPage = renderMasterRegisterPage = function(){ const r = o.apply(this, arguments); try{ inject(); }catch(e){ console.warn('R78 dept', e); }
+      // the register loads uploaded documents a moment later and redraws: add the panel again
+      setTimeout(() => { try{ if(document.getElementById('mr2-root') && !document.getElementById('dpt-panel')) inject(); else if(document.getElementById('dpt-panel')){ inject(); } }catch(e){} }, 1500);
+      return r; }; }
+
+  let curDept = '';
+  const list = () => { const q = ((document.getElementById('dpt-q') || {}).value || '').toLowerCase().trim(), ty = (document.getElementById('dpt-ty') || {}).value || '';
+    return (byDept()[curDept] || []).filter(r => (!ty || r.type === ty) && (!q || (r.num + ' ' + r.title).toLowerCase().includes(q))); };
+  function drawTable(){
+    const w = document.getElementById('dpt-table'); if(!w) return; const f = list();
+    w.innerHTML = f.length ? `<table><tr><th>Document Number</th><th>Title</th><th>Type</th><th>Rev / date</th><th>Status</th><th>Source</th></tr>${f.map(r => `<tr class="clickable" onclick="mr2Open('${r.kind}','${r.id}')" title="Click to view"><td class="mono-cell">${E(r.num)}</td><td class="strong">${E(r.title)}</td><td>${E(r.type)}</td><td>${E(r.rev)}${r.revDate ? ' · ' + E(r.revDate) : ''}</td><td><span class="sev-badge" style="background:${r.color || '#5A6B7B'};color:#fff;">${E(r.status)}</span></td><td>${E(r.src)}</td></tr>`).join('')}</table>` : '<p style="padding:14px;color:var(--text-faint);">No documents match.</p>';
+    const c = document.getElementById('dpt-count'); if(c) c.textContent = f.length + ' of ' + (byDept()[curDept] || []).length;
+  }
+  window.wmDeptOpen = function(name){
+    curDept = name; const all = byDept()[name] || [], types = [...new Set(all.map(r => r.type).filter(Boolean))].sort();
+    let ov = document.getElementById('dpt-overlay'); if(!ov){ ov = document.createElement('div'); ov.id = 'dpt-overlay'; ov.onclick = e => { if(e.target === ov) wmDeptClose(); }; document.body.appendChild(ov); }
+    ov.innerHTML = `<div class="dpt-win">
+      <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap;margin-bottom:10px;">
+        <div><div style="font-size:11px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:var(--brand,#D50000);">Master Documents Register</div><h2 style="margin:2px 0 0;">${E(name)} <span id="dpt-count" style="font-size:14px;font-weight:600;color:var(--text-faint);"></span></h2></div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;"><button class="btn-small" onclick="wmDeptPrint()">Print / PDF</button><button class="btn-small" onclick="wmDeptExcel()">Export Excel</button><button class="btn-small primary" onclick="wmDeptClose()">Close</button></div></div>
+      <div class="toolbar"><div class="filters"><input id="dpt-q" placeholder="Search number or title…" oninput="wmDeptDraw()" style="min-width:260px;"><select id="dpt-ty" onchange="wmDeptDraw()"><option value="">All document types</option>${types.map(t => `<option>${E(t)}</option>`).join('')}</select></div></div>
+      <div class="panel" style="padding:0;overflow:auto;"><div id="dpt-table"></div></div></div>`;
+    ov.style.display = 'block'; ov.scrollTop = 0; drawTable();
+  };
+  window.wmDeptDraw = drawTable;
+  window.wmDeptClose = function(){ const ov = document.getElementById('dpt-overlay'); if(ov) ov.remove(); };
+  window.wmDeptPrint = function(){ const f = list();
+    try{ printRegister('Master Documents Register: ' + curDept, ['Document Number','Title','Type','Rev','Status','Source'], f.map(r => [E(r.num), E(r.title), E(r.type), E(r.rev), E(r.status), E(r.src)]), 'master_register'); }catch(e){ toast('Print is not available right now.', 'error'); } };
+  window.wmDeptExcel = async function(){
+    try{ const XLSX = await ensureXLSX(); const f = list(); const ws = XLSX.utils.json_to_sheet(f.map(r => ({ 'Document Number':r.num, 'Title':r.title, 'Department':r.dept, 'Type':r.type, 'Revision':r.rev, 'Revision date':r.revDate || '', 'Status':r.status, 'Source':r.src })));
+      const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, curDept.slice(0,28) || 'Department'); XLSX.writeFile(wb, 'register-' + curDept.replace(/[^A-Za-z0-9]+/g,'-') + '.xlsx'); }catch(e){ toast('Export is not available right now.', 'error'); } };
+  document.addEventListener('keydown', e => { if(e.key === 'Escape' && document.getElementById('dpt-overlay')) wmDeptClose(); });
+})();
+
+
+/* =====================================================================
+   R79: assets. (1) the new-asset form adapts to the type of asset; (2) AI check of certificates;
+   (3) nonconformances raised automatically for every failed inspection item, with the inspection photos.
+   ===================================================================== */
+(function(){
+  const E = s => escapeHtml(String(s == null ? '' : s));
+  const addD = (iso, n) => { const d = new Date(iso + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0,10); };
+
+  /* ---------- 1. asset type profiles ---------- */
+  // field: [key, label, type ('text','number','date','select:A,B'), remind?]  remind = a date that gets its own renewal task
+  const PROFILES = {
+    mobile:{ cert:'Load test / roadworthy certificate', note:'Forklifts and vehicles: record the capacity and the next load test so Watchman reminds you.', fields:[['reg','Registration or fleet number','text'],['capacity','Rated capacity (kg)','number'],['op_licence','Operator authorisation required','select:Yes,No'],['load_test_due','Next load test due','date',true],['service_interval','Service interval (hours or km)','text']] },
+    lifting:{ cert:'Load test certificate', note:'Slings, chains and hoists need a safe working load and a load test.', fields:[['swl','Safe working load (kg)','number'],['id_mark','Identification or colour code','text'],['load_test_due','Next load test due','date',true]] },
+    fire:{ cert:'Fire equipment service certificate', fields:[['ext_type','Type (water, foam, DCP, CO2)','text'],['size','Size (kg or litres)','text'],['service_due','Next service due','date',true],['pressure_test_due','Next pressure test due','date',true]] },
+    firstaid:{ hideCert:true, note:'First aid boxes are checked for stock and expiry dates, not load tests.', fields:[['kit_class','Kit class (General Safety Regulation 3)','select:Class A,Class B,Class C,Other'],['persons','Employees covered','number'],['contents_expiry','Earliest contents expiry date','date',true],['last_restock','Last restocked','date']] },
+    pressure:{ cert:'Pressure test certificate', fields:[['wp','Working pressure (kPa)','number'],['volume','Capacity (litres)','number'],['pressure_test_due','Next pressure test due','date',true]] },
+    electrical:{ cert:'Electrical Certificate of Compliance', fields:[['rating','Rating (kVA or amps)','text'],['coc_due','Next test due','date',true]] },
+    access:{ cert:'Inspection certificate', fields:[['rating','Rated load or duty class','text'],['next_test','Next inspection or test due','date',true]] },
+    measuring:{ cert:'Calibration certificate', fields:[['range','Measuring range','text'],['calib_due','Calibration due','date',true]] },
+    workshop:{ fields:[['guarding','Guards and safety devices fitted','text'],['isolation','Isolation or lock-out point','text']] },
+    tools:{ hideCert:true, fields:[['power','Power source (electric, battery, pneumatic)','text'],['test_tag','Test tag number','text']] },
+    it:{ hideCert:true, fields:[['asset_tag','Asset tag','text'],['assigned_to','Assigned to','text'],['os','Operating system or software','text'],['encrypted','Disk encrypted','select:Yes,No,Unknown']] },
+    office:{ hideCert:true, fields:[['assigned_to','Assigned to','text']] },
+    ppe:{ hideCert:true, fields:[['issued_to','Issued to','text'],['size','Size','text'],['replace_by','Replace by','date',true]] },
+    storage:{ fields:[['capacity','Rated capacity or contents','text'],['sds','Safety data sheets on file','select:Yes,No']] },
+    environmental:{ hideCert:true, fields:[['capacity','Absorbent capacity (litres)','text'],['restock_due','Restock check due','date',true]] },
+    facilities:{ hideCert:true, fields:[['area','Area covered','text']] },
+  };
+  const certIds = ['asf-cert-type','asf-cert-expiry','asf-cert-remind','asf-cert-number','asf-cert-file'];
+  const fieldHtml = (f, val, pre) => { const [k, l, t] = f, id = pre + k, v = E(val == null ? '' : val);
+    if(t.startsWith('select:')) return `<div class="field"><label>${E(l)}</label><select id="${id}"><option value=""></option>${t.slice(7).split(',').map(o => `<option ${val === o ? 'selected' : ''}>${E(o)}</option>`).join('')}</select></div>`;
+    return `<div class="field"><label>${E(l)}</label><input type="${t}" id="${id}" value="${v}"></div>`; };
+  const readSpec = (cat, pre) => { const o = {}; ((PROFILES[cat] || {}).fields || []).forEach(f => { const el = document.getElementById(pre + f[0]); if(el && el.value !== '') o[f[0]] = el.value; }); return o; };
+
+  let lastDefault = '';
+  const prevCC = window.nwCategoryChanged;
+  window.nwCategoryChanged = function(){
+    try{ prevCC && prevCC.apply(this, arguments); }catch(e){}
+    try{
+      const sel = document.getElementById('asf-category'); if(!sel) return;
+      const pr = PROFILES[sel.value] || {};
+      let box = document.getElementById('asf-extra');
+      if(!box){ const about = document.getElementById('asf-about'); const host = about && about.closest('.field'); if(!host) return;
+        host.insertAdjacentHTML('afterend', '<div id="asf-extra" class="span3" style="grid-column:1/-1;"></div>'); box = document.getElementById('asf-extra'); }
+      box.innerHTML = (pr.fields && pr.fields.length)
+        ? `<div style="border:1px dashed var(--border);border-radius:10px;padding:10px 12px;margin:2px 0 6px;"><div style="font-size:11px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:var(--text-faint);margin-bottom:6px;">${E((ASSET_CATEGORIES.find(c => c.key === sel.value) || {}).label || '')}: details for this type of asset</div>${pr.note ? `<div style="font-size:12px;color:var(--text-dim);margin-bottom:8px;">${E(pr.note)}</div>` : ''}<div class="form-grid" style="margin-bottom:0;">${pr.fields.map(f => fieldHtml(f, '', 'asx-')).join('')}</div></div>` : '';
+      certIds.forEach(id => { const el = document.getElementById(id), host = el && el.closest('.field'); if(host){ host.style.display = pr.hideCert ? 'none' : ''; if(pr.hideCert && el.type !== 'file') el.value = ''; } });
+      const ct = document.getElementById('asf-cert-type');
+      if(ct && !pr.hideCert && (ct.value === '' || ct.value === lastDefault)){ ct.value = pr.cert || ''; lastDefault = pr.cert || ''; }
+    }catch(e){ console.warn('R79 profile', e); }
+  };
+
+  // save the type-specific details and create a renewal task for each date
+  async function specTasks(a, spec, old){
+    const pr = PROFILES[a.asset_category] || {};
+    for(const f of (pr.fields || []).filter(x => x[3])){
+      const d = spec[f[0]]; if(!d || (old && old[f[0]] === d)) continue;
+      let due = addD(d, -30); if(due < todayISO()) due = todayISO();
+      try{ await STATE.supabase.from('tasks').insert({ organisation_id: STATE.org.id, title: `${f[1]}: ${a.ref_code} ${a.description}`.slice(0,150),
+        description: `${f[1]} for ${a.ref_code} (${a.description}) is on ${d}. Arrange it and update the asset page.`, linked_type: 'asset', linked_id: a.id,
+        assignee_id: STATE.user.id, personnel_id: a.responsible_person_id || null, priority: 'high', due_date: due, created_by: STATE.user.id }); }catch(e){ console.warn('spec task', e); }
+    }
+  }
+  { const _sa = window.submitAsset;
+    window.submitAsset = submitAsset = async function(mode){
+      const cat = (document.getElementById('asf-category') || {}).value, desc = ((document.getElementById('asf-description') || {}).value || '').trim();
+      const spec = readSpec(cat, 'asx-'), before = new Set((STATE.assets || []).map(x => x.id));
+      const r = await _sa.apply(this, arguments);
+      try{
+        const fresh = (STATE.assets || []).filter(x => !before.has(x.id) && x.description === desc).pop();
+        if(fresh && Object.keys(spec).length){
+          const up = await STATE.supabase.from('assets').update({ spec }).eq('id', fresh.id);
+          if(up.error) toast('The asset was added, but its type details could not be saved: ' + up.error.message + ' (run the R79 SQL first)', 'error');
+          else { fresh.spec = spec; await specTasks(fresh, spec, null); }
+        }
+      }catch(e){ console.warn('R79 spec', e); }
+      return r;
+    }; }
+
+  // show and edit the details on the asset page
+  { const _oad = window.openAssetDetail;
+    window.openAssetDetail = openAssetDetail = async function(id){
+      const r = await _oad.apply(this, arguments);
+      try{
+        const a = (STATE.assets || []).find(x => x.id === id), pr = a && PROFILES[a.asset_category];
+        const slot = document.getElementById('asset-detail-slot');
+        if(a && pr && pr.fields && pr.fields.length && slot && !document.getElementById('r79-spec')){
+          const sp = a.spec || {}; const edit = ['admin','manager'].includes(STATE.myRole) || (STATE.profile && STATE.profile.is_platform_staff);
+          const anchor = slot.querySelector('.detail-meta') || slot.querySelector('.detail-head');
+          if(anchor) anchor.insertAdjacentHTML('afterend', `<div class="detail-card" id="r79-spec" style="padding:14px 16px;margin:12px 0;"><div style="font-size:11px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:var(--text-faint);margin-bottom:8px;">${E(assetCategoryLabel(a.asset_category))}: details</div><div class="form-grid" style="margin-bottom:8px;">${pr.fields.map(f => fieldHtml(f, sp[f[0]], 'asy-')).join('')}</div>${edit ? `<button class="btn-small primary" onclick="wmSaveAssetSpec('${a.id}')">Save details</button>` : ''}</div>`);
+        }
+      }catch(e){ console.warn('R79 detail', e); }
+      return r;
+    }; }
+  window.wmSaveAssetSpec = async function(id){
+    const a = (STATE.assets || []).find(x => x.id === id); if(!a) return;
+    const spec = readSpec(a.asset_category, 'asy-');
+    const { error } = await STATE.supabase.from('assets').update({ spec }).eq('id', id);
+    if(error){ toast('Could not save: ' + error.message + ' (run the R79 SQL first)', 'error'); return; }
+    const old = a.spec || {}; a.spec = spec; await specTasks(a, spec, old); toast('Details saved.', 'success');
+  };
+
+  /* ---------- 2. AI check of a certificate ---------- */
+  const norm = t => String(t || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+  // Returns { cancel, fill } . quiet=true: only speaks up when there is something to say.
+  window.wmAiCertCheck = async function(file, ctx, entered, fillBlanks){
+    try{
+      if(!file || !/\.(pdf|docx)$/i.test(file.name || '')){ if(file) toast('AI check skipped: it reads PDF and Word certificates, not photos. Please check this one yourself.', 'info'); return {}; }
+      showLoader('The AI assistant is reading the certificate…');
+      let text = ''; try{ text = (await extractReferenceText(file)) || ''; }catch(e){}
+      if(text.trim().length < 40){ hideLoader(); toast('AI check skipped: the certificate looks like a scan with no readable text. Please check it yourself.', 'info'); return {}; }
+      const { data: sd } = await STATE.supabase.auth.getSession(); const token = sd && sd.session && sd.session.access_token;
+      const prompt = `You read an equipment inspection or test certificate. Extract only what is written in it. Return ONLY valid JSON with these keys, using null where the certificate does not say: {"certificate_type":string,"certificate_number":string,"issued_by":string,"issued_date":"YYYY-MM-DD","expiry_date":"YYYY-MM-DD","equipment_description":string,"serial_number":string,"overall_result":"pass"|"fail"|"conditional"|null,"result_text":string}. Do not guess. Certificate text:\n\n${text.slice(0, 9000)}`;
+      let x = null; try{ x = await requestAiDraftSections(token, prompt); }catch(e){}
+      hideLoader();
+      if(!x || typeof x !== 'object'){ toast('AI check could not be completed. Please check the certificate yourself.', 'info'); return {}; }
+      const iso = v => (/^\d{4}-\d{2}-\d{2}$/.test(String(v || '')) ? v : '');
+      const fill = fillBlanks ? { type: x.certificate_type || '', number: x.certificate_number || '', issuer: x.issued_by || '', issued: iso(x.issued_date), expiry: iso(x.expiry_date) } : null;
+      const w = [], today = todayISO(), nt = norm(text);
+      const exp = iso(x.expiry_date), cur = entered.expiry || (fill && fill.expiry) || '';
+      if(exp && cur && exp !== cur) w.push(`The expiry date on the certificate is ${exp}, but ${cur} is entered.`);
+      if(exp && exp < today) w.push(`The certificate says it expired on ${exp}.`);
+      if(iso(x.issued_date) && exp && iso(x.issued_date) > exp) w.push('The issue date is after the expiry date on the certificate.');
+      if(entered.number && x.certificate_number && norm(entered.number) !== norm(x.certificate_number)) w.push(`The certificate number on the certificate is ${x.certificate_number}, but ${entered.number} is entered.`);
+      if(ctx.serial && norm(ctx.serial).length >= 4 && !nt.includes(norm(ctx.serial))) w.push(`The asset serial number ${ctx.serial} was not found on the certificate${x.serial_number ? ' (it shows ' + x.serial_number + ')' : ''}. It may belong to a different item.`);
+      if(x.overall_result === 'fail' || /fail|reject|condemn|not safe|unsafe/i.test(String(x.result_text || ''))) w.push(`The certificate may record a failed or conditional result${x.result_text ? ': "' + String(x.result_text).slice(0, 140) + '"' : ''}.`);
+      else if(x.overall_result === 'conditional') w.push('The certificate records a conditional result. Read it before relying on it.');
+      if(!w.length){ toast('AI check: the certificate details are consistent with the asset.', 'success'); return { fill }; }
+      const ok = confirm('AI check of the certificate (an assistant read it: please verify yourself):\n\n• ' + w.join('\n• ') + '\n\nSave the certificate anyway?');
+      return { fill, cancel: !ok };
+    }catch(e){ try{ hideLoader(); }catch(_){} console.warn('R79 ai cert', e); return {}; }
+  };
+
+  /* ---------- 3. nonconformances raised automatically from failed inspection items ---------- */
+  const POOR = r => r === '4' || r === '5' || r === 'fail';
+  window.wmAssetAutoNcs = async function(inspectionId, assetId){
+    const a = (STATE.assets || []).find(x => x.id === assetId);
+    const { data: insp } = await STATE.supabase.from('asset_inspections').select('*').eq('id', inspectionId).single();
+    const { data: resp } = await STATE.supabase.from('asset_inspection_responses').select('*').eq('inspection_id', inspectionId);
+    const todo = (resp || []).filter(r => POOR(r.result) && !r.nonconformance_id);
+    if(!todo.length) return [];
+    const { data: ev } = await STATE.supabase.from('evidence_files').select('*').eq('entity_type', 'asset_inspection').eq('entity_id', inspectionId);
+    const made = [];
+    for(const r of todo){
+      const sev = (r.result === '5' || r.result === 'fail') ? 'major' : 'minor';
+      const desc = `Found during the inspection of ${a ? a.ref_code + ' ' + a.description : 'an asset'}${a && a.location ? ' (' + a.location + ')' : ''} on ${insp ? insp.inspection_date : todayISO()}${insp && insp.inspected_by_name ? ' by ' + insp.inspected_by_name : ''}.\n\nCriterion: ${r.item_text}\nCondition recorded: ${assetConditionLabel(r.result)}${r.notes ? '\nNotes: ' + r.notes : ''}\n\nRaised automatically from the inspection checklist. Photographs taken during the inspection are attached.`;
+      const { data: nc, error } = await STATE.supabase.from('nonconformances').insert({ organisation_id: STATE.org.id,
+        title: `Asset deviation: ${a ? a.ref_code + ' ' : ''}${r.item_text}`.slice(0, 120), description: desc, discipline: 'safety', source: 'inspection', severity: sev,
+        raised_by: STATE.user.id, owner_id: STATE.user.id, target_close_date: addD(todayISO(), sev === 'major' ? 14 : 30) }).select().single();
+      if(error){ toast('Could not raise a nonconformance: ' + error.message, 'error'); continue; }
+      await STATE.supabase.from('asset_inspection_responses').update({ nonconformance_id: nc.id }).eq('id', r.id);
+      if((ev || []).length){
+        try{ await STATE.supabase.from('evidence_files').insert(ev.slice(0, 10).map(f => ({ organisation_id: STATE.org.id, entity_type: 'nonconformance', entity_id: nc.id, file_name: f.file_name, storage_path: f.storage_path, file_type: f.file_type, file_size: f.file_size, description: 'From the asset inspection', uploaded_by: STATE.user.id }))); }catch(e){ console.warn('nc photos', e); }
+      }
+      made.push(nc.ref_code);
+    }
+    if(made.length){ try{ await loadNCs(); updateNavBadges(); }catch(e){} }
+    return made;
+  };
+  { const _ci = window.completeInspection;
+    window.completeInspection = async function(inspectionId, assetId){
+      let made = [];
+      try{ made = await wmAssetAutoNcs(inspectionId, assetId); }catch(e){ console.warn('auto nc', e); }
+      const r = await _ci.apply(this, arguments);
+      if(made.length) toast(`${made.length} nonconformance${made.length === 1 ? '' : 's'} raised automatically: ${made.join(', ')}.`, 'success');
+      return r;
+    }; }
+  { const _ap = window.approveInspection;
+    if(typeof _ap === 'function') window.approveInspection = async function(inspectionId, assetId){
+      try{ await wmAssetAutoNcs(inspectionId, assetId); }catch(e){}
+      return _ap.apply(this, arguments);
+    }; }
+  // an inspection completed from a link: show any faults that have no nonconformance yet
+  { const _oi = window.openInspectionDetail;
+    window.openInspectionDetail = openInspectionDetail = async function(inspectionId, assetId){
+      const r = await _oi.apply(this, arguments);
+      try{
+        const { data: insp } = await STATE.supabase.from('asset_inspections').select('status').eq('id', inspectionId).single();
+        const { data: resp } = await STATE.supabase.from('asset_inspection_responses').select('result,nonconformance_id').eq('inspection_id', inspectionId);
+        const n = (resp || []).filter(x => POOR(x.result) && !x.nonconformance_id).length;
+        const list = document.getElementById('inspection-items-list');
+        if(insp && insp.status && n && list && !document.getElementById('r79-ncbar'))
+          list.insertAdjacentHTML('beforebegin', `<div id="r79-ncbar" style="background:#FFF4E0;border:1px solid #E8C27A;border-radius:8px;padding:10px 14px;font-size:12.5px;margin-bottom:10px;display:flex;gap:12px;align-items:center;flex-wrap:wrap;"><span><b>${n} fault${n === 1 ? '' : 's'}</b> found in this inspection ${n === 1 ? 'has' : 'have'} no nonconformance yet.</span><button class="btn-small primary" onclick="wmAssetRaiseAll('${inspectionId}','${assetId}')">Raise nonconformances now</button></div>`);
+      }catch(e){}
+      return r;
+    }; }
+  window.wmAssetRaiseAll = async function(inspectionId, assetId){
+    showLoader('Raising nonconformances…');
+    try{ const made = await wmAssetAutoNcs(inspectionId, assetId); toast(made.length ? `Raised: ${made.join(', ')}.` : 'Nothing to raise.', 'success'); }
+    finally{ hideLoader(); }
+    openInspectionDetail(inspectionId, assetId);
+  };
 })();
 
 </script>
