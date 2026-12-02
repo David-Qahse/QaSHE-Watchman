@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<meta name="wm-release" content="R84 2026-12-03"><meta charset="UTF-8">
+<meta name="wm-release" content="R86 2026-12-03"><meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>QaSHE Watchman</title>
 <link rel="manifest" href="manifest.json">
@@ -51410,7 +51410,7 @@ Likelihood and impact are whole numbers from 1 to 5.`;
     const d = arr(STATE.documents).filter(x => !['withdrawn', 'superseded'].includes(x.status)); const t = today();
     const inRev = ['submitted_for_review', 'reviewers_satisfied', 'submitted_for_approval', 'approver_requested_changes', 'reviewers_finalized'];
     return { total:d.length, approved:d.filter(x => (x.workflow_status || '') === 'approved' || x.approval_status === 'approved').length, review:d.filter(x => inRev.includes(x.workflow_status)).length, draft:d.filter(x => !x.workflow_status || x.workflow_status === 'draft').length,
-      od:d.filter(x => x.next_review_date && x.next_review_date < t).length, req:arr(STATE.docReviewRequests).filter(r => ['pending', 'in_progress'].includes(r.status)).length, reg:arr(STATE.documents).filter(x => x.doc_number).length + arr(STATE.bulkDocuments).filter(x => !x.archived).length };
+      od:d.filter(x => x.next_review_date && x.next_review_date < t).length, req:arr(STATE.docReviewRequests).filter(r => ['pending', 'in_progress'].includes(r.status)).length, reg:(window.wmMrRows ? (() => { try{ return window.wmMrRows().length; }catch(e){ return 0; } })() : arr(STATE.documents).filter(x => x.doc_number).length + arr(STATE.bulkDocuments).filter(x => !x.archived).length) };
   }
   const SVG = { search:'<svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.5" y2="16.5"/></svg>', plus:'<svg viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 00-2 2v14a2 2 0 002 2h10a2 2 0 002-2V8z"/><line x1="12" y1="11" x2="12" y2="17"/><line x1="9" y1="14" x2="15" y2="14"/></svg>' };
   const docAdmin = () => ['admin', 'manager'].includes(STATE.myRole) || !!(STATE.profile && STATE.profile.is_platform_staff);
@@ -54580,8 +54580,8 @@ Likelihood and impact are whole numbers from 1 to 5.`;
   }
   window.wmLoadBulkDocuments = loadBulk;
   const countStat = () => {
-    const n = (STATE.documents || []).filter(x => x.doc_number).length + (STATE.bulkDocuments || []).filter(x => !x.archived).length + (window.WM_PDF_SOURCES || []).reduce((s, x) => { try{ return s + x.rows().length; }catch(e){ return s; } }, 0);
-    const b = document.querySelector('.doc-hub .dh-stat b'); if(b) b.textContent = n;
+    const rowsN = () => { try{ return window.wmMrRows ? window.wmMrRows().length : 0; }catch(e){ return 0; } };
+    document.querySelectorAll('.doc-hub .dh-stats .dh-stat:first-child b').forEach(b => { b.textContent = rowsN(); });
   };
   { const o = window.renderMasterRegisterPage; window.renderMasterRegisterPage = renderMasterRegisterPage = function(){
       const r = o.apply(this, arguments);
@@ -54623,7 +54623,8 @@ Likelihood and impact are whole numbers from 1 to 5.`;
 
   /* 3. Documents Work in Progress = work in progress: new documents, documents in review, amendments and update requests */
   const openReq = id => (STATE.docReviewRequests || []).some(q => q.document_id === id && ['pending', 'in_progress'].includes(q.status));
-  const inProgress = d => !['approved', 'withdrawn', 'superseded'].includes(documentWorkflowBadge(d).key) || openReq(d.id);
+  const inProgress = d => !['approved', 'withdrawn', 'superseded'].includes(documentWorkflowBadge(d).key) || (documentWorkflowBadge(d).key === 'approved' && !!d.workflow_status && d.workflow_status !== 'approved') || openReq(d.id);
+  window.wmDocInProgress = inProgress;
   { const o = renderDocumentsTable; renderDocumentsTable = window.renderDocumentsTable = function(){
       const wrap = document.getElementById('doc-table-wrap'), sel = document.getElementById('doc-filter-status');
       if(!wrap || !sel) return o.apply(this, arguments);
@@ -54677,14 +54678,31 @@ Likelihood and impact are whole numbers from 1 to 5.`;
   const dn = id => { const d = (STATE.docDepartments || []).find(x => x.id === id); return d ? d.name : 'Unfiled'; };
   const tn = id => { const t = (STATE.docTypes || []).find(x => x.id === id); return t ? t.name : ''; };
   const openReq = id => (STATE.docReviewRequests || []).some(q => (q.bulk_document_id === id || q.document_id === id) && ['pending', 'in_progress'].includes(q.status));
+  function approvedCopy(d, base){
+    const sn = (STATE._docSnaps || []).filter(s => s.document_id === d.id).sort((x, y) => String(y.created_at).localeCompare(String(x.created_at)))[0];
+    const rc = c => (/^\d+$/.test(String(c)) ? fmtRev(Number(c)) : String(c));
+    if(sn) return Object.assign({}, base, { num:sn.doc_number || d.doc_number, title:sn.title || d.title || '', rev:rc(sn.revision_code), revDate:d10((sn.contributors || {}).approved_on || sn.created_at), status:'Approved (under review)', color:'#C77700', wf:'approved', kind:'v', revId:sn.revision_id, underReview:true });
+    const rv = (STATE._docRevs || []).filter(r => r.document_id === d.id && r.approval_status === 'approved').sort((x, y) => Number(y.revision_code) - Number(x.revision_code))[0];
+    if(rv) return Object.assign({}, base, { num:String(d.doc_number || '').replace(/-[^-]*$/, '-' + rv.revision_code), rev:rc(rv.revision_code), revDate:d10(rv.approved_date || rv.issued_date), status:'Approved (under review)', color:'#C77700', wf:'approved', kind:'v', path:rv.storage_path || '', revId:null, underReview:true });
+    return null;
+  }
   function rows50(){
     const a = [], b = [];
     (STATE.documents || []).filter(d => d.doc_number).forEach(d => { const w = documentWorkflowBadge(d);
-      a.push({ sec:'A', src:'Document Management', num:d.doc_number, title:d.title || '', dept:dn(d.department_id), type:tn(d.type_id), rev:(d.current_revision == null || d.current_revision === '') ? '' : fmtRev(d.current_revision), revDate:d10(d.current_revision_date), status:w.label, color:w.color, wf:w.key, id:d.id, kind:'c' }); });
-    try{ (window.WM_PDF_SOURCES || []).forEach(x => x.rows().forEach(r => a.push(Object.assign({ sec:'A', revDate:'' }, r)))); }catch(e){}
+      const row = { sec:'A', src:'Document Management', num:d.doc_number, title:d.title || '', dept:dn(d.department_id), type:tn(d.type_id), rev:(d.current_revision == null || d.current_revision === '') ? '' : fmtRev(d.current_revision), revDate:d10(d.current_revision_date), status:w.label, color:w.color, wf:w.key, id:d.id, kind:'c', deptId:d.department_id };
+      if(w.key === 'approved'){ if((d.workflow_status && d.workflow_status !== 'approved') || openReq(d.id)){ row.status = 'Approved (under review)'; row.color = '#C77700'; row.underReview = true; } a.push(row); }
+      /* a revision is being worked on: the last approved version stays in force and visible, marked as under review */
+      else if(d.ever_approved && !['withdrawn', 'superseded'].includes(w.key)){ const v = approvedCopy(d, row); if(v) a.push(v); }
+      else if(['withdrawn', 'superseded'].includes(w.key) && (d.ever_approved || d.approval_status === 'approved' || d.approver_signed_off_at)){ row.sec = 'B'; row.src = 'Watchman: superseded or withdrawn'; row.hist = true; row.uploaded = d10(d.current_revision_date); b.push(row); }
+      /* drafts, reviews and documents awaiting approval stay in Documents Work in Progress only */
+    });
+    try{ (window.WM_PDF_SOURCES || []).forEach(x => x.rows().forEach(r => {
+      if(x.key === 'process'){ if(r.status === 'Approved') a.push(Object.assign({ sec:'A', revDate:'' }, r)); else if(r.status === 'Inactive') b.push(Object.assign({ sec:'B', revDate:'', hist:true, uploaded:'' }, r)); return; }
+      if(x.key === 'digital' && r.status === 'Awaiting number') return;
+      a.push(Object.assign({ sec:'A', revDate:'' }, r)); })); }catch(e){}
     (STATE.bulkDocuments || []).filter(d => !d.archived).forEach(d => { const up = openReq(d.id);
       b.push({ sec:'B', src:'Uploaded historical documents', num:d.doc_number || 'Not numbered', title:d.file_name || '', dept:dn(d.department_id), type:tn(d.document_type_id), rev:'', revDate:'', uploaded:d10(d.created_at),
-        status: up ? 'Update in progress' : d.approved_status ? 'Approved' : (d.current_status === false ? 'Superseded' : 'Filed'), color: up ? '#B26A16' : d.approved_status ? '#2E5AA8' : (d.current_status === false ? '#6B6B6B' : '#5A6B7B'), wf: d.approved_status ? 'approved' : 'filed', id:d.id, path:d.storage_path, kind:'b' }); });
+        status: up ? 'Approved (under review)' : d.approved_status ? 'Approved' : (d.current_status === false ? 'Superseded' : 'Filed'), color: up ? '#C77700' : d.approved_status ? '#2E5AA8' : (d.current_status === false ? '#6B6B6B' : '#5A6B7B'), wf: d.approved_status ? 'approved' : 'filed', id:d.id, path:d.storage_path, kind:'b', underReview:up }); });
     const cmp = (x, y) => String(x.num).localeCompare(String(y.num), undefined, { numeric:true });
     return { a:a.sort(cmp), b:b.sort(cmp) };
   }
@@ -54694,18 +54712,18 @@ Likelihood and impact are whole numbers from 1 to 5.`;
     const f = r => (!d || r.dept === d) && (!s || r.src === s) && (!st || r.status === st) && (!q || (r.num + ' ' + r.title).toLowerCase().includes(q));
     const all = rows50(); return { a:all.a.filter(f), b:all.b.filter(f), all };
   }
-  const badge = r => r.kind === 'c' && !['approved', 'withdrawn', 'superseded'].includes(r.wf)
+  const badge = r => (r.kind === 'c' && !['approved', 'withdrawn', 'superseded'].includes(r.wf)) || (r.underReview && r.kind !== 'b')
     ? `<span class="sev-badge" style="background:${r.color};color:#fff;cursor:pointer;" title="Open in Documents Work in Progress" onclick="event.stopPropagation(); hubOpenDoc('${r.id}')">${E(r.status)} ›</span>`
     : `<span class="sev-badge" style="background:${r.color || '#5A6B7B'};color:#fff;">${E(r.status)}</span>`;
-  const viewBtn = r => r.kind === 'c' ? `<button class="btn-small" onclick="event.stopPropagation(); downloadDocumentPdf('${r.id}')">View Document</button> <button class="btn-small" onclick="event.stopPropagation(); printDocumentContent('${r.id}')" title="Download an editable Word (.docx) copy">Word</button>`
+  const viewBtn = r => r.kind === 'v' ? ((r.revId || r.path) ? `<button class="btn-small" title="The approved version in force while the revision is under review" onclick="event.stopPropagation(); mr2Open('v','${r.id}')">View approved copy</button>` : '') : r.kind === 'c' ? `<button class="btn-small" onclick="event.stopPropagation(); downloadDocumentPdf('${r.id}')">View Document</button> <button class="btn-small" onclick="event.stopPropagation(); printDocumentContent('${r.id}')" title="Download an editable Word (.docx) copy">Word</button>`
     : r.kind === 'p' ? `<button class="btn-small" onclick="event.stopPropagation(); processDocumentPdf('${r.id}')">View Document</button>`
     : r.kind === 'r' ? `<button class="btn-small" onclick="event.stopPropagation(); perfReportPdf('${r.id}')">View Document</button>`
     : r.kind === 'd' ? `<button class="btn-small" onclick="event.stopPropagation(); wmDigitalDocPdf('${r.id}')">View Document</button>`
     : (r.path ? `<button class="btn-small" onclick="event.stopPropagation(); downloadFromBucket('documents','${r.path}')">View Document</button>` : '');
-  const reqBtn = r => (r.kind === 'r' || r.kind === 'd') ? '' : `<button class="btn-small" onclick="event.stopPropagation(); ${r.kind === 'p' ? "processRequestUpdate('" + r.id + "')" : "mrRequestUpdate('" + r.kind + "','" + r.id + "')"}">Request update</button>`;
+  const reqBtn = r => (r.kind === 'r' || r.kind === 'd' || r.hist || r.underReview) ? '' : `<button class="btn-small" onclick="event.stopPropagation(); ${r.kind === 'p' ? "processRequestUpdate('" + r.id + "')" : "mrRequestUpdate('" + r.kind + "','" + r.id + "')"}">Request update</button>`;
   const delBtn = r => ((r.kind === 'c' || r.kind === 'b') && (STATE.myRole === 'admin' || (STATE.profile && STATE.profile.is_platform_staff))) ? `<button class="btn-small" style="color:#b21616;border-color:#b21616;" title="Delete this document permanently (administrators only)" onclick="event.stopPropagation(); mrDeleteDoc('${r.kind}','${r.id}')">Delete</button>` : '';
   const tableA = rows => rows.length ? `<table><tr><th>Document Number</th><th>Title</th><th>Department</th><th>Type</th><th>Rev / date</th><th>Status</th><th>Source</th><th></th></tr>${rows.map(r => `<tr class="clickable" onclick="mr2Open('${r.kind}','${r.id}')" title="Click to view the document as PDF"><td class="mono-cell">${E(r.num)}</td><td class="strong">${E(r.title)}</td><td>${E(r.dept)}</td><td>${E(r.type)}</td><td style="text-align:center;">${E(r.rev)}${r.revDate ? `<div style="font-size:10.5px;color:var(--text-faint);white-space:nowrap;">${E(fmtDate(r.revDate))}</div>` : ''}</td><td>${badge(r)}</td><td>${E(r.src)}</td><td style="text-align:right;white-space:nowrap;">${viewBtn(r)} ${wmHistBtn(r)} ${reqBtn(r)} ${delBtn(r)}</td></tr>`).join('')}</table>` : '<div class="empty-state"><p>No documents match.</p></div>';
-  const tableB = rows => rows.length ? `<table><tr><th>Document Number</th><th>File / title</th><th>Department</th><th>Type</th><th>Uploaded</th><th>Status</th><th></th></tr>${rows.map(r => `<tr class="clickable" onclick="mr2Open('b','${r.id}')" title="Click to open the uploaded file"><td class="mono-cell">${E(r.num)}</td><td class="strong">${E(r.title)}</td><td>${E(r.dept)}</td><td>${E(r.type)}</td><td>${r.uploaded ? E(fmtDate(r.uploaded)) : ''}</td><td>${badge(r)}</td><td style="text-align:right;white-space:nowrap;">${viewBtn(r)} ${wmHistBtn(r)} ${reqBtn(r)} ${delBtn(r)}</td></tr>`).join('')}</table>` : '<div class="empty-state"><p>No uploaded historical documents match. Use <b>Bulk upload historical documents</b> above to add them.</p></div>';
+  const tableB = rows => rows.length ? `<table><tr><th>Document Number</th><th>File / title</th><th>Department</th><th>Type</th><th>Uploaded</th><th>Status</th><th></th></tr>${rows.map(r => `<tr class="clickable" onclick="mr2Open('b','${r.id}')" title="Click to open the uploaded file"><td class="mono-cell">${E(r.num)}</td><td class="strong">${E(r.title)}</td><td>${E(r.dept)}</td><td>${E(r.type)}</td><td>${r.uploaded ? E(fmtDate(r.uploaded)) : ''}</td><td>${badge(r)}</td><td style="text-align:right;white-space:nowrap;">${viewBtn(r)} ${wmHistBtn(r)} ${reqBtn(r)} ${delBtn(r)}</td></tr>`).join('')}</table>` : '<div class="empty-state"><p>No historical documents match. Use <b>Bulk upload historical documents</b> under Information, Search Filters and Tools to add them.</p></div>';
 
   window.mr2Render = function(){
     const wa = document.getElementById('mr2-table-a'), wb = document.getElementById('mr2-table-b'); if(!wa || !wb) return;
@@ -54723,8 +54741,8 @@ Likelihood and impact are whole numbers from 1 to 5.`;
     let seqs = []; try{ seqs = masterDocRegistryData().sequences; }catch(e){}
     const depts = [...new Set(everything.map(r => r.dept))].sort(), sts = [...new Set(everything.map(r => r.status))].sort();
     root.innerHTML = `<div class="detail-card">
-      <div class="panel-head" style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:8px;"><h3>Master Documents Register</h3>${isAdmin ? '<button class="btn-small primary" onclick="goToMasterDocRegisterAdmin()">Work on the register in the Admin console</button>' : ''}</div>
-      <p style="font-size:12.5px;color:var(--text-faint);margin:0;">Every document in the system. <b>Section A</b> holds documents created and controlled in Watchman. <b>Section B</b> holds uploaded historical documents: ask for an update and the uploaded file is loaded automatically, the new document is drafted and moves to Section A once approved.</p></div>
+      <div class="panel-head" style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:8px;"><h3>Information</h3>${isAdmin ? '<button class="btn-small primary" onclick="goToMasterDocRegisterAdmin()">Work on the register in the Admin console</button>' : ''}</div>
+      <p style="font-size:12.5px;color:var(--text-faint);margin:0;">Every document in the system. <b>Section A</b> is the Watchman Master Approved Documents Register: only approved documents in force. <b>Section B</b> is the Organisation Historical Approved Documents Register: uploaded historical documents and superseded revisions. <b>Section C</b> shows the documents of each department. Anything still being drafted, reviewed or amended is held in Documents Work in Progress until it is approved, then it moves here.</p></div>
     <div class="toolbar"><div class="filters"><input id="mr2-q" placeholder="Search number or title…" oninput="mr2Render()" style="min-width:260px;" value="${E(keep.q || '')}">
       <select id="mr2-dept" onchange="mr2Render()"><option value="">All departments</option>${depts.map(d => `<option ${keep.d === d ? 'selected' : ''}>${E(d)}</option>`).join('')}</select>
       <select id="mr2-src" onchange="mr2Render()"><option value="">All sources</option>${['Document Management', 'Processes & KPIs', 'Company Performance Report', 'Digital registers, forms and videos', 'Uploaded historical documents'].map(s => `<option ${keep.s === s ? 'selected' : ''}>${E(s)}</option>`).join('')}</select>
@@ -54737,9 +54755,9 @@ Likelihood and impact are whole numbers from 1 to 5.`;
       <div style="margin-top:10px;"><button class="btn-primary" onclick="uploadAllDocsSmart()" id="alldocs-smart-upload-btn">Upload &amp; Auto-sort</button></div>
       <div id="alldocs-smart-progress" style="margin-top:12px;"></div><div id="alldocs-smart-result" style="margin-top:10px;"></div>
     </div>
-    <div class="mr-sec"><h3>Section A: Documents created in Watchman</h3><span id="mr-ca"></span><span>Controlled documents, processes and reports, with revision and approval status.</span></div>
+    <div class="mr-sec"><h3>Section A: Watchman Master Approved Documents Register</h3><span id="mr-ca"></span><span>Approved documents in force. Drafts and documents in review are in Documents Work in Progress until approved.</span></div>
     <div class="panel" style="padding:0;overflow:hidden;"><div id="mr2-table-a"></div></div>
-    <div class="mr-sec"><h3>Section B: Uploaded historical documents</h3><span id="mr-cb"></span><span>Filed as uploaded. Request an update to bring a document into Watchman.</span></div>
+    <div class="mr-sec"><h3>Section B: Organisation Historical Approved Documents Register</h3><span id="mr-cb"></span><span>Uploaded historical documents and superseded revisions. Request an update to bring a document into Watchman.</span></div>
     <div class="panel" style="padding:0;overflow:hidden;"><div id="mr2-table-b"></div></div>
     <div class="detail-card" style="margin-top:18px;"><div class="panel-head"><h3>Next available numbers</h3></div>
       ${seqs.length ? `<table><tr><th>Department</th><th>Type</th><th>Count</th><th>Gaps</th><th>Next available number</th></tr>${seqs.map(g => `<tr><td>${E(g.dept.name)}</td><td>${E(g.type.name)}</td><td>${g.entries.length}</td><td>${g.gaps.length ? '<span style="color:var(--red)">' + g.gaps.join(', ') + '</span>' : '<span style="color:var(--green)">None</span>'}</td><td class="mono-cell strong">${E(g.nextNumber)}</td></tr>`).join('')}</table>` : '<p style="font-size:12.5px;color:var(--text-faint);">No correctly numbered documents yet.</p>'}</div>`;
@@ -54749,17 +54767,17 @@ Likelihood and impact are whole numbers from 1 to 5.`;
   window.renderMasterRegisterPage = function(){
     const had = (STATE.bulkDocuments || []).length;
     draw(keepOf());
-    loadBulk().then(() => { if(document.getElementById('mr2-root') && (STATE.bulkDocuments || []).length !== had){ draw(keepOf()); } const b = document.querySelector('.doc-hub .dh-stat b'); if(b){ const a = rows50(); b.textContent = a.a.length + a.b.length; } }).catch(() => {});
+    loadBulk().then(() => { if(document.getElementById('mr2-root') && (STATE.bulkDocuments || []).length !== had){ draw(keepOf()); } { const a = rows50(); document.querySelectorAll('.doc-hub .dh-stats .dh-stat:first-child b').forEach(b => { b.textContent = a.a.length + a.b.length; }); } }).catch(() => {});
   };
-  window.mr2Open = function(kind, id){ if(kind === 'd') return wmDigitalDocPdf(id); if(kind === 'p') return processDocumentPdf(id); if(kind === 'r') return perfReportPdf(id); const r = rows50(); const x = r.a.concat(r.b).find(z => z.kind === kind && String(z.id) === String(id)); if(!x) return; if(x.kind === 'c') return downloadDocumentPdf(x.id); if(x.path) return downloadFromBucket('documents', x.path); toast('This entry has no file to view.', 'info'); };
+  window.mr2Open = function(kind, id){ if(kind === 'd') return wmDigitalDocPdf(id); if(kind === 'p') return processDocumentPdf(id); if(kind === 'r') return perfReportPdf(id); const r = rows50(); const x = r.a.concat(r.b).find(z => z.kind === kind && String(z.id) === String(id)); if(!x) return; if(x.kind === 'v'){ if(x.revId) return viewRevisionSnapshot(x.revId); if(x.path) return downloadFromBucket('documents', x.path); toast('No stored copy of the approved version.', 'info'); return; } if(x.kind === 'c') return downloadDocumentPdf(x.id); if(x.path) return downloadFromBucket('documents', x.path); toast('This entry has no file to view.', 'info'); };
   window.exportMasterRegister = async function(){
-    try{ const XLSX = await ensureXLSX(); const f = filtered(); const m = r => ({ 'Section':r.sec === 'A' ? 'A: Created in Watchman' : 'B: Uploaded historical', 'Document Number':r.num, 'Title':r.title, 'Department':r.dept, 'Type':r.type, 'Revision':r.rev, 'Revision date':r.revDate || '', 'Status':r.status, 'Source':r.src });
+    try{ const XLSX = await ensureXLSX(); const f = filtered(); const m = r => ({ 'Section':r.sec === 'A' ? 'A: Watchman Master Approved' : 'B: Organisation Historical Approved', 'Document Number':r.num, 'Title':r.title, 'Department':r.dept, 'Type':r.type, 'Revision':r.rev, 'Revision date':r.revDate || '', 'Status':r.status, 'Source':r.src });
       const ws = XLSX.utils.json_to_sheet(f.a.concat(f.b).map(m)); const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, 'Master Register'); XLSX.writeFile(wb, 'master-documents-register.xlsx'); }catch(e){ toast('Export is not available right now.', 'error'); }
   };
   window.printMasterRegister = function(){
     const f = filtered(); const t = (rows, b) => printTable(b ? ['Document Number', 'File / title', 'Department', 'Type', 'Status'] : ['Document Number', 'Title', 'Department', 'Type', 'Rev', 'Status', 'Source'],
       rows.map(r => b ? [E(r.num), E(r.title), E(r.dept), E(r.type), E(r.status)] : [E(r.num), E(r.title), E(r.dept), E(r.type), E(r.rev + (r.revDate ? ' (' + fmtDate(r.revDate) + ')' : '')), E(r.status), E(r.src)]));
-    const body = `<h3 style="margin:10px 0 4px;">Section A: Documents created in Watchman (${f.a.length})</h3>${t(f.a, false)}<h3 style="margin:16px 0 4px;">Section B: Uploaded historical documents (${f.b.length})</h3>${t(f.b, true)}`;
+    const body = `<h3 style="margin:10px 0 4px;">Section A: Watchman Master Approved Documents Register (${f.a.length})</h3>${t(f.a, false)}<h3 style="margin:16px 0 4px;">Section B: Organisation Historical Approved Documents Register (${f.b.length})</h3>${t(f.b, true)}`;
     printRecord('Master Documents Register', `${f.a.length + f.b.length} documents`, [], body, null, 'master_register');
   };
   /* after a bulk upload from the register: refresh the data and the lists, keep the result message */
@@ -56981,14 +56999,19 @@ W.asset_watchman.ask = 'Can you show a client how the condition of their equipme
     if(kind === 'c'){
       const d = (STATE.documents || []).find(x => String(x.id) === String(id)) || {};
       const { data } = await STATE.supabase.from('document_revisions').select('*').eq('document_id', id).order('revision_code', { ascending:false });
-      return { title:d.title || '', num:d.doc_number || '', rev:'Rev ' + (d.current_revision == null ? '' : d.current_revision), status:d.approval_status === 'approved' ? 'Approved' : (d.status || ''), date:d.current_revision_date || '', note:'Every earlier revision is kept. Use View PDF to open the revision exactly as it was issued.',
-        head:['Rev','Date issued','Change description','Approval','Revision as issued'], rows:(data || []).map(r => [r.revision_code, fmtDate(r.issued_date), r.change_description || '', r.approval_status === 'approved' ? 'Approved ' + fmtDate(r.approved_date) : 'Pending', pdfBtn(r.storage_path)]) };
+      let snapIds = new Set(); try{ const sn = await STATE.supabase.from('document_revision_snapshots').select('revision_id, document_id').eq('document_id', id); (sn.data || []).filter(x => x.document_id === id).forEach(x => snapIds.add(x.revision_id)); }catch(e){}
+      const snapBtn = r => snapIds.has(r.id) ? ` <button class="btn-small" onclick="viewRevisionSnapshot('${r.id}')">View approved copy</button>` : '';
+      const orig = d.promoted_from_bulk_document_id ? (STATE.bulkDocuments || []).find(x => x.id === d.promoted_from_bulk_document_id) : null;
+      const rows = (data || []).map(r => [r.revision_code, fmtDate(r.issued_date), r.change_description || '', (r.superseded_at && !(d.approval_status !== 'approved' && !['withdrawn', 'superseded'].includes(d.status) && r.approval_status === 'approved' && !(data || []).some(z => z.approval_status === 'approved' && Number(z.revision_code) > Number(r.revision_code)))) ? 'Superseded ' + fmtDate(String(r.superseded_at).slice(0, 10)) : (r.approval_status === 'approved' ? (d.approval_status !== 'approved' && !['withdrawn', 'superseded'].includes(d.status) && !(data || []).some(z => z.approval_status === 'approved' && Number(z.revision_code) > Number(r.revision_code)) ? 'Approved, in force: revision under review' : 'Approved ' + fmtDate(r.approved_date)) : 'Pending approval'), pdfBtn(r.storage_path) + snapBtn(r)]);
+      if(orig) rows.push(['Original', fmtDate(String(orig.created_at || '').slice(0, 10)), 'Original uploaded document: ' + (orig.file_name || orig.doc_number || ''), orig.archived ? 'Archived: superseded by this document' : 'Superseded once this document is approved', pdfBtn(orig.storage_path)]);
+      return { title:d.title || '', num:d.doc_number || '', rev:'Rev ' + (d.current_revision == null ? '' : d.current_revision), status:d.approval_status === 'approved' ? 'Approved' : (d.status || ''), date:d.current_revision_date || '', note:'Every earlier revision is kept. Use View PDF or View approved copy to open a revision exactly as it was approved' + (orig ? '. The original uploaded document this one replaced is listed last.' : '.'),
+        head:['Rev','Date issued','Change description','Approval','Revision as issued'], rows };
     }
     if(kind === 'b'){
       const d = (STATE.bulkDocuments || []).find(x => String(x.id) === String(id)) || {};
       const sib = (STATE.bulkDocuments || []).filter(x => d.doc_number && x.doc_number === d.doc_number).sort((a, b) => String(a.created_at).localeCompare(String(b.created_at)));
       return { title:d.file_name || '', num:d.doc_number || 'Not numbered', rev:'', status:d.archived ? 'Archived' : (d.approved_status ? 'Approved' : 'Filed'), date:(d.created_at || '').slice(0, 10), note:'Uploaded documents are held as filed. Where the same number was uploaded more than once, every upload is listed here.',
-        head:['Uploaded','File','Status','Stored file'], rows:(sib.length ? sib : [d]).map(x => [fmtDate((x.created_at || '').slice(0, 10)), x.file_name || '', x.archived ? 'Archived (superseded)' : (x.approved_status ? 'Approved' : 'Filed'), pdfBtn(x.storage_path || x.file_path || x.path)]) };
+        head:['Uploaded','File','Status','Stored file'], rows:(sib.length ? sib : [d]).map(x => [fmtDate((x.created_at || '').slice(0, 10)), x.file_name || '', x.archived ? 'Archived (superseded' + ((STATE.documents || []).find(z => z.id === x.superseded_by_document_id) ? ' by ' + (STATE.documents || []).find(z => z.id === x.superseded_by_document_id).doc_number : '') + ')' : (x.approved_status ? 'Approved' : 'Filed'), pdfBtn(x.storage_path || x.file_path || x.path)]) };
     }
     if(kind === 'p'){
       const p = (STATE.processes || []).find(x => String(x.id) === String(id)) || {};
@@ -57087,7 +57110,7 @@ W.asset_watchman.ask = 'Can you show a client how the condition of their equipme
   };
 
   /* ---- Master Register: buttons, history on every row, source filter ---- */
-  window.wmHistBtn = r => `<button class="btn-small" title="Revision history and previous versions" onclick="event.stopPropagation(); wmDocHistory('${r.kind}','${r.id}')">History</button>`;
+  window.wmHistBtn = r => `<button class="btn-small" title="Revision history and previous versions" onclick="event.stopPropagation(); wmDocHistory('${r.kind === 'v' ? 'c' : r.kind}','${r.id}')">History</button>`;
 
   /* ---- footer stamp on every live module page ---- */
   function stamp(){
@@ -57173,6 +57196,8 @@ W.asset_watchman.ask = 'Can you show a client how the condition of their equipme
     ['R82','2026-12-02','Refresh button, supplier assessment Not applicable, approve high-risk supplier without audit','A Refresh button beside the Watchman logo reloads the data and keeps you on the same page and tab (a browser refresh also returns you to the page). Supplier and customer assessment scoring gains 6: Not applicable, left out of the average. A high-risk supplier can be approved without a qualification audit by an administrator or manager who records a written justification, kept on the supplier record.',['suppliers','core'],REC],
     ['R83','2026-12-03','Supplier approval rule: assessment, then physical audit decision','Suppliers can be rated Low, Medium or High risk. Medium and High risk: the assessment is completed first, then the approver answers Physical audit required?. Yes: the qualification audit must be completed and passed before approval. No: a reason is mandatory and the supplier can be approved straight away. Approved suppliers show as normal approved suppliers. A new assessment clears the answer so the question is asked again at re-approval. The approval panel is now three clear steps. Low risk needs only the onboarding questionnaire.',['suppliers'],REC],
     ['R84','2026-12-03','Customers: multiple contacts, sales rep list, survey reasons, Google review, low rating NCR','Add several contacts when adding a customer. The sales representative is picked from the company list, so they do not need a Watchman invitation. A survey rating of 3 or lower asks the customer what went wrong and how we can do better. After a survey is submitted the customer is invited to leave a Google review (link set per company). A rating of 2 or below on the overall score or any question raises a Customer Complaint nonconformance automatically and sends a high priority task to the person chosen in the survey settings.',['customers','nonconformances'],REC],
+    ['R85','2026-12-03','Document Management: approved and historical registers, department blocks, work in progress','Section A is now the Watchman Master Approved Documents Register and holds approved documents only. Section B is the Organisation Historical Approved Documents Register (uploaded historical documents and superseded revisions). Drafts, documents in review and revisions in progress are held in Documents Work in Progress only until approved. Status Overview is merged into Information, Search Filters and Tools. The two tabs are bigger and bolder. Section C shows a block for every registered department with its count, even when it is empty; a block opens that department register on its own page with a search in the header. Section D (next available numbers) is hidden from clients.',['documents'],REC],
+    ['R86','2026-12-03','Document change control: approved version stays in force, archive of superseded documents','When a change is requested or a revision is started, the last approved version stays in Section A or B, marked Approved (under review), with a View approved copy button; the revision is worked on in Documents Work in Progress, which shows the version it replaces. When the revision is approved the previous version is archived. New: Archived and superseded documents (read-only, searchable) under Section B, with a link to the document that replaced each one. A document History now lists the original uploaded document it replaced and a View approved copy for every approved revision.',['documents'],REC],
   ];
   const has = m => { try{ return m === 'all' || (typeof orgHasModule === 'function' ? orgHasModule(m) !== false : true); }catch(e){ return true; } };
   function relevant(){ const inc = wmInception(); return WM_PLATFORM_CHANGES.filter(c => c[1] >= inc && c[4].some(has)); }
@@ -59507,24 +59532,96 @@ W.asset_watchman.ask = 'Can you show a client how the condition of their equipme
     d.setAttribute('ontoggle', 'wmFold(this)');
     d.innerHTML = `<summary><span>${E(title)}</span>${sub ? `<span class="wm-fold-sub">${E(sub)}</span>` : ''}</summary><div class="wm-fold-body"></div>`; return d; };
 
-  /* hub: the status bar behind an arrow */
-  function tidyHub(){
-    const st = document.querySelector('.doc-hub .dh-stats'); if(!st || st.closest('#wm-fold-stat')) return;
-    const d = mk('stat', 'Status overview', 'Numbers on the register, approved, in review, drafts, past review date');
-    st.parentNode.insertBefore(d, st); d.querySelector('.wm-fold-body').appendChild(st); st.style.display = ''; st.style.marginTop = '0';
-    d.style.display = STATE._docSubtab === 'master' ? '' : 'none';
+  /* R85: bigger, bolder tabs; the status overview lives inside Information, Search Filters and Tools; Section D is hidden */
+  const css2 = document.createElement('style');
+  css2.textContent = `
+  .doc-hub .dh-tabs{gap:12px;margin:20px 0 12px;border-bottom:none}
+  .doc-hub .dh-tabs .dh-tab{font-size:18px;font-weight:800;padding:15px 30px;border:2px solid var(--border,#dde2ea);border-radius:12px;background:#fff;color:#3A3836;margin-bottom:0;letter-spacing:.01em}
+  .doc-hub .dh-tabs .dh-tab:hover{border-color:var(--accent,#A52A22)}
+  .doc-hub .dh-tabs .dh-tab.on{background:var(--accent,#A52A22);color:#fff;border-color:var(--accent,#A52A22);box-shadow:0 4px 14px rgba(165,42,34,.28)}
+  .doc-hub .dh > .dh-stats{display:none !important}
+  details.wm-fold .toolbar>.filters:first-child{display:flex !important}
+  details.wm-fold .toolbar{justify-content:space-between}
+  #mr2-table-a .sev-badge,#mr2-table-b .sev-badge{white-space:nowrap}
+  .dpt-tile.empty{opacity:.72}
+  .dpt-tile.empty b{color:var(--text-faint,#8a8a8a)}
+  .dpt-sub{font-size:11.5px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:var(--text-faint,#777);margin:16px 0 0}
+  .doc-hub.wm-deptmode .dh{display:none}
+  #dpt-page .dpt-head{display:flex;gap:14px;align-items:center;flex-wrap:wrap;background:var(--bg-card,#fff);border:1px solid var(--border,#e3e3e8);border-radius:14px;padding:14px 18px;margin-bottom:12px}
+  #dpt-page .dpt-head h2{margin:0;font-size:22px}
+  #dpt-page .dpt-head .dpt-search{flex:1;min-width:260px;max-width:520px;margin-left:auto}
+  #dpt-page .dpt-head .dpt-search input{width:100%;box-sizing:border-box;padding:11px 14px;border:2px solid var(--border,#cfd6e0);border-radius:10px;font-size:14px}
+  #dpt-page .dpt-head .dpt-search input:focus{outline:none;border-color:var(--accent,#A52A22)}
+  `;
+  document.head.appendChild(css2);
+
+  /* Section C: one block for every registered department, with its count, whether or not it holds documents */
+  const wipOf = () => { const m = {}; try{ (STATE.documents || []).filter(d => d.doc_number && window.wmDocInProgress && window.wmDocInProgress(d)).forEach(d => { const dp = (STATE.docDepartments || []).find(x => x.id === d.department_id); const k = dp ? dp.name : 'Unfiled'; m[k] = (m[k] || 0) + 1; }); }catch(e){} return m; };
+  function deptStats(){
+    let rows = []; try{ rows = window.wmMrRows ? window.wmMrRows() : []; }catch(e){}
+    const wip = wipOf(), reg = (STATE.docDepartments || []).filter(d => d.is_active !== false).map(d => d.name);
+    const m = {}; const get = n => (m[n] = m[n] || { name:n, a:0, b:0, wip:wip[n] || 0, registered:reg.includes(n) });
+    reg.forEach(get);
+    rows.forEach(r => { const o = get(r.dept || 'Unfiled'); if(r.sec === 'B') o.b++; else o.a++; });
+    Object.keys(wip).forEach(n => get(n));
+    const list = Object.values(m); list.forEach(o => o.total = o.a + o.b);
+    const rank = o => o.registered ? 0 : o.name === 'Unfiled' ? 2 : 1;
+    list.sort((x, y) => rank(x) - rank(y) || x.name.localeCompare(y.name));
+    return { list, rows };
+  }
+  const tile = o => `<button class="dpt-tile ${o.total ? '' : 'empty'}" onclick="wmDeptOpen(${E(JSON.stringify(o.name))})"><b>${o.total}</b><span>${E(o.name === 'Unfiled' ? 'Not yet filed to a department' : o.name)}</span><small>${o.a} approved · ${o.b} historical${o.wip ? ' · ' + o.wip + ' in progress' : ''}</small></button>`;
+  function deptGrid(){
+    const { list, rows } = deptStats(); const regd = list.filter(o => o.registered), other = list.filter(o => !o.registered);
+    return { names:regd, html:`<p style="font-size:12px;color:var(--text-faint);margin:2px 0 8px;">${rows.length} documents on the register across ${regd.length} departments. Every registered department has a block, even when it holds no documents yet. Click a block to open that department's register.</p>
+      <div class="dpt-grid">${regd.map(tile).join('')}</div>
+      ${other.length ? `<div class="dpt-sub">Other registers</div><div class="dpt-grid">${other.map(tile).join('')}</div>` : ''}` };
   }
 
-  /* the Master Documents Register page */
-  function deptGrid(){
-    let rows = []; try{ rows = window.wmMrRows ? window.wmMrRows() : []; }catch(e){}
-    const m = {}; rows.forEach(r => { (m[r.dept || 'Unfiled'] = m[r.dept || 'Unfiled'] || []).push(r); });
-    const names = Object.keys(m).sort((a, b) => a === 'Unfiled' ? 1 : b === 'Unfiled' ? -1 : a.localeCompare(b));
-    return { names, html: names.length ? `<p style="font-size:12px;color:var(--text-faint);margin:2px 0 8px;">${rows.length} documents in ${names.length} department${names.length === 1 ? '' : 's'}. Click a department to open its own register.</p><div class="dpt-grid">${names.map(n => { const k = m[n], ty = new Set(k.map(r => r.type).filter(Boolean)).size;
-      return `<button class="dpt-tile" onclick="wmDeptOpen(${E(JSON.stringify(n))})"><b>${k.length}</b><span>${E(n)}</span><small>${ty} document type${ty === 1 ? '' : 's'}</small></button>`; }).join('')}</div>` : '<p style="font-size:12.5px;color:var(--text-faint);">No documents are filed yet.</p>' };
+  /* a department's register on its own page, search in the header */
+  let dq = '', dty = '', dobs = null;
+  const dRows = () => { const r = (window.wmMrRows ? window.wmMrRows() : []).filter(x => (x.dept || 'Unfiled') === STATE._deptPage); const q = dq.toLowerCase().trim();
+    return r.filter(x => (!dty || x.type === dty) && (!q || (x.num + ' ' + x.title + ' ' + x.type).toLowerCase().includes(q))); };
+  function deptTable(){
+    const w = document.getElementById('dpt-table'); if(!w) return; const f = dRows();
+    w.innerHTML = f.length ? `<table><tr><th>Document Number</th><th>Title</th><th>Type</th><th>Rev / date</th><th>Status</th><th>Register</th><th></th></tr>${f.map(r => `<tr class="clickable" onclick="mr2Open('${r.kind}','${r.id}')" title="Click to view"><td class="mono-cell">${E(r.num)}</td><td class="strong">${E(r.title)}</td><td>${E(r.type)}</td><td>${E(r.rev)}${r.revDate ? '<div style="font-size:10.5px;color:var(--text-faint);">' + E(fmtDate(r.revDate)) + '</div>' : ''}</td><td><span class="sev-badge" style="background:${r.color || '#5A6B7B'};color:#fff;">${E(r.status)}</span></td><td>${r.sec === 'B' ? 'Historical (B)' : 'Approved (A)'}</td><td style="text-align:right;"><button class="btn-small" onclick="event.stopPropagation(); mr2Open('${r.kind}','${r.id}')">View Document</button></td></tr>`).join('')}</table>` : '<p style="padding:16px;color:var(--text-faint);">' + (dq || dty ? 'No documents match your search.' : 'No approved or historical documents are filed in this department yet.') + '</p>';
+    const c = document.getElementById('dpt-count'); if(c) c.textContent = f.length + ' of ' + (window.wmMrRows ? window.wmMrRows() : []).filter(x => (x.dept || 'Unfiled') === STATE._deptPage).length + ' documents';
   }
+  function deptPage(){
+    const root = document.getElementById('mr2-root'); if(!root || !STATE._deptPage) return;
+    const name = STATE._deptPage, all = (window.wmMrRows ? window.wmMrRows() : []).filter(x => (x.dept || 'Unfiled') === name), types = [...new Set(all.map(x => x.type).filter(Boolean))].sort();
+    const dp = (STATE.docDepartments || []).find(x => x.name === name);
+    const wip = (STATE.documents || []).filter(d => d.doc_number && window.wmDocInProgress && window.wmDocInProgress(d) && ((dp && d.department_id === dp.id) || (!dp && !d.department_id)));
+    root.innerHTML = `<div id="dpt-page">
+      <div class="dpt-head"><button class="btn-small" onclick="wmDeptBack()">← Back to the Master Documents Register</button>
+        <div><div style="font-size:11px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:var(--accent,#A52A22);">Department register</div><h2>${E(name === 'Unfiled' ? 'Not yet filed to a department' : name)} <span id="dpt-count" style="font-size:13px;font-weight:600;color:var(--text-faint);"></span></h2></div>
+        <div class="dpt-search"><input id="dpt-q" placeholder="Search this department's documents by number, title or type…" oninput="wmDeptQ(this.value)" value="${E(dq)}"></div></div>
+      <div class="toolbar"><div class="filters"><select id="dpt-ty" onchange="wmDeptT(this.value)"><option value="">All document types</option>${types.map(x => `<option ${dty === x ? 'selected' : ''}>${E(x)}</option>`).join('')}</select></div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;"><button class="btn-small" onclick="wmDeptPrint()">Print / PDF</button><button class="btn-small" onclick="wmDeptExcel()">Export Excel</button></div></div>
+      <div class="panel" style="padding:0;overflow:auto;"><div id="dpt-table"></div></div>
+      ${wip.length ? `<div class="mr-sec"><h3>In Documents Work in Progress</h3><span>${wip.length} not yet approved. They move to the register once approved.</span></div><div class="panel" style="padding:0;overflow:auto;"><table><tr><th>Document Number</th><th>Title</th><th>Status</th><th></th></tr>${wip.map(d => { const b = documentWorkflowBadge(d), lbl = b.key === 'approved' ? 'Revision in progress' : b.label, col = b.key === 'approved' ? '#B26A16' : b.color; return `<tr class="clickable" onclick="hubOpenDoc('${d.id}')"><td class="mono-cell">${E(d.doc_number)}</td><td class="strong">${E(d.title || '')}</td><td><span class="sev-badge" style="background:${col};color:#fff;">${E(lbl)}</span></td><td style="text-align:right;"><button class="btn-small" onclick="event.stopPropagation(); hubOpenDoc('${d.id}')">Open</button></td></tr>`; }).join('')}</table></div>` : ''}</div>`;
+    deptTable();
+  }
+  const exitDept = () => { STATE._deptPage = null; dq = ''; dty = ''; if(dobs){ dobs.disconnect(); dobs = null; } const h = document.querySelector('.doc-hub'); if(h) h.classList.remove('wm-deptmode'); };
+  window.wmDeptOpen = function(name){
+    STATE._deptPage = name; dq = ''; dty = ''; const h = document.querySelector('.doc-hub'); if(h) h.classList.add('wm-deptmode');
+    deptPage(); window.scrollTo({ top:0 }); setTimeout(() => { const q = document.getElementById('dpt-q'); if(q) q.focus(); }, 50);
+    /* the register repaints itself a moment after it loads uploads: keep this page on screen */
+    if(dobs) dobs.disconnect(); const host = document.getElementById('mr2-root');
+    if(host){ dobs = new MutationObserver(() => { if(STATE._deptPage && !host.querySelector('#dpt-page')) deptPage(); }); dobs.observe(host, { childList:true }); }
+  };
+  window.wmDeptBack = function(){ exitDept(); try{ renderMasterRegisterPage(); }catch(e){} window.scrollTo({ top:0 }); };
+  window.wmDeptQ = v => { dq = v; deptTable(); };
+  window.wmDeptT = v => { dty = v; deptTable(); };
+  window.wmDeptClose = window.wmDeptBack;
+  window.wmDeptPrint = function(){ const f = dRows();
+    try{ printRegister('Master Documents Register: ' + STATE._deptPage, ['Document Number','Title','Type','Rev','Status','Register'], f.map(r => [E(r.num), E(r.title), E(r.type), E(r.rev), E(r.status), r.sec === 'B' ? 'Historical' : 'Approved']), 'master_register'); }catch(e){ toast('Print is not available right now.', 'error'); } };
+  window.wmDeptExcel = async function(){
+    try{ const XLSX = await ensureXLSX(); const f = dRows(); const ws = XLSX.utils.json_to_sheet(f.map(r => ({ 'Document Number':r.num, 'Title':r.title, 'Department':r.dept, 'Type':r.type, 'Revision':r.rev, 'Revision date':r.revDate || '', 'Status':r.status, 'Register':r.sec === 'B' ? 'Historical' : 'Approved', 'Source':r.src })));
+      const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, String(STATE._deptPage).slice(0, 28) || 'Department'); XLSX.writeFile(wb, 'register-' + String(STATE._deptPage).replace(/[^A-Za-z0-9]+/g, '-') + '.xlsx'); }catch(e){ toast('Export is not available right now.', 'error'); } };
+
   function tidyRoot(){
     const root = document.getElementById('mr2-root'); if(!root) return;
+    if(STATE._deptPage){ if(!root.querySelector('#dpt-page')) deptPage(); return; }
     const stray = document.getElementById('dpt-panel'); if(stray) stray.remove();
     if(root.querySelector(':scope > .wm-fold')){ const c = document.querySelector('#wm-fold-c .wm-fold-body'); if(c){ const g = deptGrid(); c.innerHTML = g.html; const s = document.querySelector('#wm-fold-c .wm-fold-sub'); if(s) s.textContent = g.names.length + ' departments'; } return; }
     const kids = [...root.children];
@@ -59532,27 +59629,29 @@ W.asset_watchman.ask = 'Can you show a client how the condition of their equipme
     const secs = kids.filter(n => n.classList.contains('mr-sec')), panels = kids.filter(n => n.classList.contains('panel'));
     const last = kids.filter(n => n.classList.contains('detail-card')).pop();
     const out = [];
-    if(info){ const d = mk('info', 'Master Documents Register: information, search filters and tools', 'Admin tools, filters, upload, export and print');
-      const b = d.querySelector('.wm-fold-body'); b.appendChild(info); if(tb) b.appendChild(tb); if(bulk) b.appendChild(bulk); out.push(d); }
+    if(info){ const d = mk('info', 'Information, Search Filters and Tools', 'Status overview, search filters, upload, export and print');
+      const b = d.querySelector('.wm-fold-body'); const st = document.querySelector('.doc-hub .dh > .dh-stats');
+      if(st){ const c = st.cloneNode(true); c.style.cssText = 'margin:0 0 12px;'; b.appendChild(c); }
+      b.appendChild(info); if(tb) b.appendChild(tb); if(bulk) b.appendChild(bulk); out.push(d); }
     [['a', secs[0], panels[0]], ['b', secs[1], panels[1]]].forEach(([k, sec, pan]) => { if(!sec || !pan) return;
       const d = mk(k, ''); const sm = d.querySelector('summary'); sm.innerHTML = ''; sm.appendChild(sec); d.querySelector('.wm-fold-body').appendChild(pan); out.push(d); });
     const g = deptGrid(); const dc = mk('c', 'Section C: Documents by department', g.names.length + ' departments'); dc.querySelector('.wm-fold-body').innerHTML = g.html; out.push(dc);
-    if(last && last !== info){ const hd = last.querySelector('.panel-head'); if(hd) hd.remove(); const dd = mk('d', 'Section D: Next available numbers', 'The next number to use in each department and document type'); dd.querySelector('.wm-fold-body').appendChild(last); out.push(dd); }
+    if(last && last !== info) last.remove();   /* Section D (next available numbers) is controlled by Watchman and is not shown to clients */
     out.forEach(d => root.appendChild(d));
   }
-  function tidy(){ try{ tidyHub(); }catch(e){ console.warn('R81 hub', e); } try{ tidyRoot(); }catch(e){ console.warn('R81 root', e); } }
+  function tidy(){ try{ tidyRoot(); }catch(e){ console.warn('R81 root', e); } }
 
   { const o = window.renderMasterRegisterPage;
     if(typeof o === 'function') window.renderMasterRegisterPage = renderMasterRegisterPage = function(){ const r = o.apply(this, arguments); tidy();
       [400, 1700, 2600].forEach(t => setTimeout(tidy, t)); return r; }; }
   { const o = window.switchDocSubtab;
-    if(typeof o === 'function') window.switchDocSubtab = function(tab){ const r = o.apply(this, arguments); try{ tidyHub(); const w = document.getElementById('wm-fold-stat'); if(w) w.style.display = STATE._docSubtab === 'master' ? '' : 'none'; }catch(e){} return r; }; }
+    if(typeof o === 'function') window.switchDocSubtab = function(tab){ if(STATE._deptPage && tab !== 'master') exitDept(); return o.apply(this, arguments); }; }
   /* searching opens Sections A and B so the results are visible */
   { const o = window.dhSearch;
-    if(typeof o === 'function') window.dhSearch = function(v){ if(String(v || '').trim()){ F().a = true; F().b = true; ['a', 'b'].forEach(k => { const d = document.getElementById('wm-fold-' + k); if(d) d.open = true; }); }
+    if(typeof o === 'function') window.dhSearch = function(v){ if(STATE._deptPage) wmDeptBack();
+      if(String(v || '').trim()){ F().a = true; F().b = true; ['a', 'b'].forEach(k => { const d = document.getElementById('wm-fold-' + k); if(d) d.open = true; }); }
       const r = o.apply(this, arguments); setTimeout(() => { ['a', 'b'].forEach(k => { const d = document.getElementById('wm-fold-' + k); if(d && F()[k]) d.open = true; }); }, 50); return r; }; }
 })();
-
 
 /* ============================================================================
    R82: Refresh button beside the Watchman logo. It reloads the data in place and returns to the same page and tab;
@@ -59668,6 +59767,100 @@ W.asset_watchman.ask = 'Can you show a client how the condition of their equipme
     if(error){ toast('Could not save: ' + error.message, 'error'); return; }
     Object.assign(STATE.org, patch); toast('Survey settings saved.', 'success');
   };
+})();
+
+/* ============================================================================
+   R86: approved version stays in force and visible while a revision is under review; archive of superseded
+   documents (read-only, searchable); History links back to the original upload; Work in Progress shows the version it replaces.
+   ============================================================================ */
+(function(){
+  'use strict';
+  const E = s => escapeHtml(String(s == null ? '' : s));
+  const d10 = v => v ? String(v).slice(0, 10) : '';
+  const sb = () => STATE.supabase;
+
+  /* approved copies and revisions of every controlled document */
+  async function loadRevData(force){
+    if(!STATE.org) return false;
+    if(!force && STATE._revOrg === STATE.org.id && STATE._revAt && Date.now() - STATE._revAt < 120000) return false;
+    const page = async (table, sel, order) => { let out = []; for(let from = 0; from < 20000; from += 1000){ const r = await sb().from(table).select(sel).eq('organisation_id', STATE.org.id).order(order, { ascending:false }).range(from, from + 999); if(r.error){ console.warn('R86 load ' + table, r.error.message); return null; } out = out.concat(r.data || []); if(!r.data || r.data.length < 1000) break; } return out; };
+    const sn = await page('document_revision_snapshots', 'id,document_id,revision_id,revision_code,doc_number,title,created_at,contributors', 'created_at');
+    const rv = await page('document_revisions', 'id,document_id,revision_code,storage_path,superseded_at,issued_date,approval_status,approved_date,change_description', 'issued_date');
+    if(sn) STATE._docSnaps = sn; if(rv) STATE._docRevs = rv;
+    STATE._revOrg = STATE.org.id; STATE._revAt = Date.now(); return true;
+  }
+  window.wmLoadRevData = loadRevData;
+  { const o = window.loadDocuments; if(typeof o === 'function') window.loadDocuments = loadDocuments = async function(){ const r = await o.apply(this, arguments); STATE._revAt = 0; return r; }; }
+
+  /* archive of superseded documents */
+  const dnm = id => { const d = (STATE.docDepartments || []).find(x => x.id === id); return d ? d.name : 'Unfiled'; };
+  function archRows(){
+    const out = [];
+    (STATE.bulkDocuments || []).filter(b => b.archived).forEach(b => { const nd = (STATE.documents || []).find(x => x.id === b.superseded_by_document_id);
+      out.push({ num:b.doc_number || 'Not numbered', title:b.file_name || '', dept:dnm(b.department_id), what:'Uploaded original', when:d10(b.created_at), by:nd ? nd.doc_number : '', byId:nd ? nd.id : '', view:b.storage_path ? `downloadFromBucket('documents','${b.storage_path}')` : '' }); });
+    const inForce = {}; (STATE._docRevs || []).filter(r => r.approval_status === 'approved').forEach(r => { const c = inForce[r.document_id]; if(!c || Number(r.revision_code) > Number(c.revision_code)) inForce[r.document_id] = r; });
+    (STATE._docRevs || []).filter(r => r.superseded_at).forEach(r => { const d = (STATE.documents || []).find(x => x.id === r.document_id); if(!d) return;
+      if(d.approval_status !== 'approved' && !['withdrawn', 'superseded'].includes(d.status) && inForce[d.id] && inForce[d.id].id === r.id) return;   /* still the approved version in force while its replacement is under review */
+      const sn = (STATE._docSnaps || []).find(s => s.revision_id === r.id);
+      out.push({ num:sn ? sn.doc_number : String(d.doc_number || '').replace(/-[^-]*$/, '-' + r.revision_code), title:(sn && sn.title) || d.title || '', dept:dnm(d.department_id), what:'Revision ' + r.revision_code + ' (superseded ' + fmtDate(d10(r.superseded_at)) + ')', when:d10(r.approved_date || r.issued_date), by:d.doc_number, byId:d.id,
+        view: sn ? `viewRevisionSnapshot('${r.id}')` : (r.storage_path ? `downloadFromBucket('documents','${r.storage_path}')` : '') }); });
+    return out.sort((x, y) => String(x.num).localeCompare(String(y.num), undefined, { numeric:true }));
+  }
+  function archTable(){
+    const w = document.getElementById('arch-table'); if(!w) return; const q = ((document.getElementById('arch-q') || {}).value || '').toLowerCase().trim();
+    const all = archRows(), f = all.filter(r => !q || (r.num + ' ' + r.title + ' ' + r.dept).toLowerCase().includes(q));
+    const c = document.getElementById('arch-count'); if(c) c.textContent = f.length + ' of ' + all.length;
+    w.innerHTML = f.length ? `<table><tr><th>Document Number</th><th>Title</th><th>Department</th><th>Version kept</th><th>Approved / uploaded</th><th>Replaced by</th><th></th></tr>${f.map(r => `<tr><td class="mono-cell">${E(r.num)}</td><td class="strong">${E(r.title)}</td><td>${E(r.dept)}</td><td>${E(r.what)}</td><td>${r.when ? E(fmtDate(r.when)) : ''}</td><td>${r.by ? (r.byId ? `<a href="#" onclick="event.preventDefault(); wmArchGo('${r.byId}')">${E(r.by)}</a>` : E(r.by)) : '—'}</td><td style="text-align:right;">${r.view ? `<button class="btn-small" onclick="${r.view}">View</button>` : ''}</td></tr>`).join('')}</table>` : '<p style="padding:14px;color:var(--text-faint);font-size:12.5px;">' + (q ? 'No archived documents match.' : 'Nothing has been superseded yet. When an update is approved, the version it replaces is kept here.') + '</p>';
+  }
+  window.wmArchSearch = archTable;
+  window.wmArchGo = id => { try{ mr2Open('c', id); }catch(e){} };
+  function ensureArch(){
+    const root = document.getElementById('mr2-root'); if(!root || STATE._deptPage) return;
+    const b = document.getElementById('wm-fold-b'); if(!b) return;
+    let f = document.getElementById('wm-fold-arch');
+    if(!f){
+      f = document.createElement('details'); f.className = 'wm-fold'; f.id = 'wm-fold-arch'; f.dataset.k = 'arch'; if((STATE._fold || {}).arch) f.open = true; f.setAttribute('ontoggle', 'wmFold(this)');
+      f.innerHTML = `<summary><span>Archived and superseded documents</span><span class="wm-fold-sub" id="arch-count"></span></summary><div class="wm-fold-body"><p style="font-size:12px;color:var(--text-faint);margin:2px 0 8px;">Read-only. Every earlier version that an approved update replaced is kept here for audit: uploaded originals and superseded revisions, with a link to the document that replaced them.</p><div class="toolbar" style="margin:0 0 8px;"><div class="filters"><input id="arch-q" placeholder="Search archived documents by number, title or department…" oninput="wmArchSearch()" style="min-width:300px;"></div></div><div class="panel" style="padding:0;overflow:auto;"><div id="arch-table"></div></div></div>`;
+      b.after(f);
+    }
+    archTable();
+  }
+
+  /* Work in Progress: the version each document replaces */
+  const replaces = d => {
+    const orig = d.promoted_from_bulk_document_id ? (STATE.bulkDocuments || []).find(x => x.id === d.promoted_from_bulk_document_id) : null;
+    if(orig && !orig.archived) return { txt:'Replaces uploaded document ' + (orig.doc_number || orig.file_name || ''), btn:orig.storage_path ? `downloadFromBucket('documents','${orig.storage_path}')` : '' };
+    if(d.ever_approved && d.approval_status !== 'approved'){
+      const sn = (STATE._docSnaps || []).filter(s => s.document_id === d.id).sort((x, y) => String(y.created_at).localeCompare(String(x.created_at)))[0];
+      if(sn) return { txt:'Replaces ' + (sn.doc_number || '') + ' (approved, in force until this is approved)', btn:sn.revision_id ? `viewRevisionSnapshot('${sn.revision_id}')` : '' };
+      return { txt:'Replaces the approved revision (in force until this is approved)', btn:'' };
+    }
+    return null;
+  };
+  function annotateWip(){
+    const w = document.getElementById('doc-table-wrap'); if(!w) return;
+    w.querySelectorAll('tr.clickable').forEach(tr => {
+      if(tr.querySelector('.wm-repl')) return; const m = (tr.getAttribute('onclick') || '').match(/openDocumentDetail\('([^']+)'\)/); if(!m) return;
+      const d = (STATE.documents || []).find(x => x.id === m[1]); const r = d && replaces(d); if(!r) return;
+      const td = tr.querySelector('td.strong'); if(td) td.insertAdjacentHTML('beforeend', `<div class="wm-repl" style="font-size:11.5px;font-weight:400;color:#B26A16;margin-top:2px;">${E(r.txt)}${r.btn ? ` · <a href="#" onclick="event.stopPropagation(); event.preventDefault(); ${r.btn}">view it</a>` : ''}</div>`);
+    });
+  }
+  { const o = window.renderDocumentsTable; if(typeof o === 'function') window.renderDocumentsTable = renderDocumentsTable = function(){ const r = o.apply(this, arguments); try{ annotateWip(); }catch(e){} return r; }; }
+  { const o = window.openDocumentDetail; if(typeof o === 'function') window.openDocumentDetail = openDocumentDetail = async function(id){
+      const r = await o.apply(this, arguments);
+      try{ const d = (STATE.documents || []).find(x => x.id === id), x = d && replaces(d), slot = document.getElementById('doc-detail-slot');
+        if(x && slot && !slot.querySelector('.wm-repl-banner')) slot.insertAdjacentHTML('afterbegin', `<div class="wm-repl-banner" style="margin:0 0 12px;padding:10px 14px;border:1px solid #E6B565;background:#FFF6E5;border-radius:10px;font-size:13px;"><b>Under review.</b> ${E(x.txt)}.${x.btn ? ` <a href="#" onclick="event.preventDefault(); ${x.btn}">View the version in force</a>` : ''} When this revision is approved, the previous version is archived and stays available under Archived and superseded documents.</div>`); }catch(e){}
+      return r; }; }
+
+  /* keep the register in step */
+  const redraw = () => { if(document.getElementById('mr2-root') && !STATE._deptPage){ try{ renderMasterRegisterPage(); }catch(e){} } };
+  { const o = window.renderMasterRegisterPage;
+    if(typeof o === 'function') window.renderMasterRegisterPage = renderMasterRegisterPage = function(){
+      const r = o.apply(this, arguments);
+      loadRevData().then(ch => { if(ch) redraw(); }).catch(() => {});
+      [500, 1800, 2700].forEach(ms => setTimeout(() => { try{ ensureArch(); }catch(e){} }, ms));
+      return r; }; }
+  { const o = window.showModule; if(typeof o === 'function') window.showModule = showModule = function(m){ const r = o.apply(this, arguments); if(m === 'documents' || m === 'master_register' || m === 'all_documents') loadRevData().then(ch => { if(ch) redraw(); }).catch(() => {}); return r; }; }
 })();
 
 </script>
