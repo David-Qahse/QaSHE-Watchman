@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<meta name="wm-release" content="R79 2026-12-02"><meta charset="UTF-8">
+<meta name="wm-release" content="R81 2026-12-02"><meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>QaSHE Watchman</title>
 <link rel="manifest" href="manifest.json">
@@ -3903,6 +3903,7 @@ const RENDERERS = {
       <button class="btn-small ro-btn" onclick="showObjectivesInfographic()">Objectives Dashboard</button>
       <button class="btn-small ro-btn" onclick="openObjectivesAiReview()">AI Review Objectives</button>
       <button class="btn-small ro-btn" onclick="openProgrammes()">Programmes</button>
+      <button class="btn-small ro-btn" onclick="openPersonalObjectivesBoard()">Personal Objectives Board</button>
       <button class="btn-primary btn-add" onclick="toggleObjectiveForm()"><svg viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg> New Objective</button>
     </div>
 
@@ -53032,7 +53033,8 @@ Likelihood and impact are whole numbers from 1 to 5.`;
           ${rateRow(k.id, 'r41Pick')}<textarea rows="2" maxlength="2000" placeholder="Your notes on this KPI: what the data shows (optional)" oninput="r41Note('${E(k.id)}',this.value)"></textarea></div>`).join('')}
         <div class="card"><h3>Your overall comment for ${E(info.person.split(' ')[0])}</h3><textarea id="ap-comment" rows="4" maxlength="4000"></textarea></div>
         <div class="card"><h3>Agreed objectives for the next period</h3><textarea id="ap-objectives" rows="4" maxlength="4000" placeholder="Objectives agreed with ${E(info.person.split(' ')[0])}"></textarea></div>
-        <div id="ap-err" class="msg bad" style="display:none;"></div><div style="text-align:center;margin-top:18px;"><button class="btn" id="ap-send" onclick="r41SubmitMgr('${E(token)}')">Submit and finalise the appraisal</button></div>`); r41Prog(); return; }
+        <div id="r80-out-pub"></div>
+        <div id="ap-err" class="msg bad" style="display:none;"></div><div style="text-align:center;margin-top:18px;"><button class="btn" id="ap-send" onclick="r41SubmitMgr('${E(token)}')">Submit and finalise the appraisal</button></div>`); r41Prog(); try{ window.wmOut.mount('pub', 'r80-out-pub', { id: token, first: info.person.split(' ')[0], getKpis: () => PG.kpis.map(k => ({ id:k.id, title:k.title, rating: PG.ans[k.id] ? PG.ans[k.id].rating : null })), getObjText: () => (document.getElementById('ap-objectives') || {}).value || '' }); }catch(e){ console.warn(e); } return; }
     pubBad(ov, 'This link is not active');
   };
   function packRatings(){ const out = {}; PG.kpis.forEach(k => { out[k.id] = { rating: PG.ans[k.id].rating, notes: PG.ans[k.id].notes || '' }; }); return out; }
@@ -53057,7 +53059,7 @@ Likelihood and impact are whole numbers from 1 to 5.`;
   window.r41SubmitMgr = async function(token){
     /* R42: once the manager has submitted, the report is emailed automatically (once only, to the addresses on record) */
     if(missing()) return; if(!confirm('Submit and finalise this appraisal? The report is produced and cannot be changed afterwards.')) return;
-    const okM = await finish('ap_manager_submit', { p_token: token, p_ratings: packRatings(), p_comment: (document.getElementById('ap-comment') || {}).value || '', p_objectives: (document.getElementById('ap-objectives') || {}).value || '' }, 'The appraisal is finalised and the report has been produced. Open this same link at any time to view or print it.');
+    const _outs = (window.wmOut ? window.wmOut.collect('pub') : []); const okM = await finish('ap_manager_submit', Object.assign(_outs.length ? { p_outcomes: _outs } : {}, { p_token: token, p_ratings: packRatings(), p_comment: (document.getElementById('ap-comment') || {}).value || '', p_objectives: (document.getElementById('ap-objectives') || {}).value || '' }), 'The appraisal is finalised and the report has been produced. Open this same link at any time to view or print it.');
     if(okM){ try{ fetch(SUPABASE_URL + '/functions/v1/appraisal-report-notify', { method:'POST', headers:{ 'Content-Type':'application/json', 'apikey': SUPABASE_ANON_KEY, 'Authorization': 'Bearer ' + SUPABASE_ANON_KEY }, body: JSON.stringify({ token }), keepalive: true }).catch(function(){}); }catch(e){} }
   };
 
@@ -57084,6 +57086,8 @@ W.asset_watchman.ask = 'Can you show a client how the condition of their equipme
     ['R76','2026-11-28','Approved print from the person\'s profile; appraisal built from the approved KPI document','The person\'s profile has an Open approved print button beside the published job description and KPI and Appraisal document. An appraisal shows the approved KPI and job description it was built from (with print), the emailed link names the approved KPI document and revision, and the questionnaire page opens with that document displayed.',['personnel','all'],LIVE],
     ['R78','2026-12-02','Supplier evidence, 5S autosave, department register','Suppliers upload evidence for each onboarding question; 5S inspection answers save automatically; Master Documents Register by department; reference numbers no longer fail at 1000; Manage questions opens in front.',['suppliers','five_s','documents'],REC],
     ['R79','2026-12-02','Assets: forms by asset type, reminder date, AI certificate check, automatic nonconformances','The new asset form changes with the type of asset (forklift, first aid box, fire equipment and others). Choose the date the load test or renewal reminder arrives. The AI assistant reads PDF and Word certificates and flags mismatches. Every failed inspection item raises its own nonconformance with the inspection photos.',['assets'],REC],
+    ['R80','2026-12-02','KPIs and appraisals: next steps created automatically, appraisal report on the profile, personal objectives board','When a manager finalises an appraisal (in the app or from the emailed link) the actions, training and personal objectives they record are created automatically: tasks for the person, training on their profile in the Training register, and personal objectives on the new Personal Objectives Board under Objectives and Targets. A Performance Appraisal Report (PDF) with the KPI results, comments, next steps and sign-off lines is saved on the person\'s profile. Already finalised appraisals can have their next steps added.',['appraisals','objectives','training','personnel'],REC],
+    ['R81','2026-12-02','Document Management tidy-up','Search and Develop a Document stay on top. The status bar, the Master Documents Register information and tools, and Sections A to D sit behind drop-down arrows: Section A (created in Watchman), Section B (uploaded historical), Section C (all departments as blocks, click one to open its own register) and Section D (next available numbers).',['documents'],REC],
   ];
   const has = m => { try{ return m === 'all' || (typeof orgHasModule === 'function' ? orgHasModule(m) !== false : true); }catch(e){ return true; } };
   function relevant(){ const inc = wmInception(); return WM_PLATFORM_CHANGES.filter(c => c[1] >= inc && c[4].some(has)); }
@@ -57335,7 +57339,7 @@ W.asset_watchman.ask = 'Can you show a client how the condition of their equipme
     const tb = (k, l, c) => `<button class="tb ${STATE._trTab === k ? 'on' : ''}" onclick="wmTrTab('${k}')">${l} (${c})</button>`;
     return `<div id="wm-trtabs">${tb('internal', 'Internal Training', n('internal'))}${tb('external', 'External Training', n('external'))}${n('undecided') ? tb('undecided', 'Not yet decided', n('undecided')) : ''}<span class="sp"></span>${isMgr() ? `<button class="btn-primary" onclick="wmTrNewInternal()">+ Plan internal training</button><button class="btn-small" onclick="wmTrNewExternal()">+ Log external training</button>` : ''}</div>`;
   }
-  window.wmTrTab = function(k){ STATE._trTab = k; ensureTabs(); renderTrainingTable(); };
+  window.wmTrTab = function(k){ STATE._trTab = k; STATE._trManual = true; ensureTabs(); renderTrainingTable(); };
   function ensureTabs(){
     const root = document.getElementById('content-root'); if(!root || !document.getElementById('training-table-wrap')) return;
     let t = document.getElementById('wm-trtabs'); const h = tabsHtml();
@@ -57356,6 +57360,8 @@ W.asset_watchman.ask = 'Can you show a client how the condition of their equipme
   }
   renderTrainingTable = window.renderTrainingTable = function(){
     const wrap = document.getElementById('training-table-wrap'); if(!wrap) return;
+    // R79: if the tab being shown is empty but another has records (for example external training logged from a profile), open the one that has them
+    if(!STATE._trManual){ const all = arr(STATE.training), cnt = k => all.filter(t => deliveryOf(t) === k).length; if(!cnt(STATE._trTab)){ const k = ['internal', 'external', 'undecided'].find(cnt); if(k) STATE._trTab = k; } }
     ensureTabs();
     const st = (document.getElementById('training-filter-status') || {}).value, pe = (document.getElementById('training-filter-personnel') || {}).value;
     const tab = STATE._trTab;
@@ -57369,7 +57375,7 @@ W.asset_watchman.ask = 'Can you show a client how the condition of their equipme
     }
   };
   { const _s = showModule; showModule = window.showModule = function(mod){ const r = _s.apply(this, arguments);
-      if(mod === 'training'){ let n = 0; const go = async () => { if(document.getElementById('training-table-wrap') && STATE.training){ await loadCourses(); try{ renderTrainingTable(); }catch(e){} } else if(n++ < 25) setTimeout(go, 200); }; setTimeout(go, 250); }
+      if(mod === 'training'){ STATE._trManual = false; let n = 0; const go = async () => { if(document.getElementById('training-table-wrap') && STATE.training){ await loadCourses(); try{ renderTrainingTable(); }catch(e){} } else if(n++ < 25) setTimeout(go, 200); }; setTimeout(go, 250); }
       return r; }; }
   { const _o = openTrainingDetail; openTrainingDetail = window.openTrainingDetail = function(id){ if(document.getElementById('wm-trpage')) return window.wmTrOpen(id); return _o.apply(this, arguments); }; }
 
@@ -59066,6 +59072,400 @@ W.asset_watchman.ask = 'Can you show a client how the condition of their equipme
     finally{ hideLoader(); }
     openInspectionDetail(inspectionId, assetId);
   };
+})();
+
+
+/* ============================================================================
+   R80: KPIs and appraisals. (1) the manager records the next steps while finalising (actions, training, personal
+   objectives) and they are created automatically, from the app and from the emailed manager link;
+   (2) an Appraisal Report (PDF) that carries the results, the next steps and the personal objectives, saved on the
+   person's profile; (3) a board for personal objectives under Objectives and Targets.
+   ============================================================================ */
+(function(){
+  'use strict';
+  const H = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c]));
+  const plus = n => { const d = new Date(Date.now() + 2 * 3600 * 1000); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+  const day = v => v ? String(v).slice(0, 10) : '';
+  const sbc = () => (typeof STATE !== 'undefined' && STATE.supabase) ? STATE.supabase : null;
+
+  /* ---------- 1. the "next steps" capture panel (shared by the app and the public manager page) ---------- */
+  const M = {};  // ctx -> { rows:{action:[],training:[],objective:[]}, id, getKpis, getObjText, first, mount }
+  const KINDS = {
+    action:    { title:'Actions and tasks', hint: f => `Each action becomes a task for ${f} (or the line manager if ${f} has no sign-in), with the due date you set.`, add:'+ Add an action', ph:'e.g. Complete the monthly safety walk-through with the supervisor' },
+    training:  { title:'Training identified', hint: f => `Each item is loaded on ${f}'s profile in the Training register as Required, noted as identified in this appraisal.`, add:'+ Add training', ph:'e.g. Legal Liability' },
+    objective: { title:'Personal objectives', hint: f => `Each objective is scheduled under Objectives and Targets, on the Personal Objectives board, and printed on the appraisal report.`, add:'+ Add a personal objective', ph:'e.g. Complete the supervisor development programme' }
+  };
+  const IN = 'border:1px solid #c9c9d0;border-radius:8px;padding:7px 9px;font-size:13px;font-family:inherit;background:#fff;color:#222;';
+  const BT = 'border:1px solid #c9c9d0;background:#fff;color:#222;border-radius:8px;padding:6px 11px;font-size:12.5px;cursor:pointer;font-family:inherit;';
+
+  function rowHtml(ctx, kind, r, i){
+    const set = (f) => `oninput="wmOut.set('${ctx}','${kind}',${i},'${f}',this.value)" onchange="wmOut.set('${ctx}','${kind}',${i},'${f}',this.value)"`;
+    const extra = kind === 'action'
+      ? `<select ${set('priority')} style="${IN}"><option value="medium" ${r.priority === 'medium' ? 'selected' : ''}>Medium</option><option value="high" ${r.priority === 'high' ? 'selected' : ''}>High</option><option value="low" ${r.priority === 'low' ? 'selected' : ''}>Low</option></select>`
+      : kind === 'training'
+      ? `<select ${set('delivery')} style="${IN}"><option value="">Delivery not decided</option><option value="internal" ${r.delivery === 'internal' ? 'selected' : ''}>Internal</option><option value="external" ${r.delivery === 'external' ? 'selected' : ''}>External</option></select>` : '';
+    const detailPh = kind === 'objective' ? 'How it will be measured (optional)' : kind === 'training' ? 'Why it is needed (optional)' : 'Detail (optional)';
+    return `<div style="border:1px solid #e3e3e8;border-radius:10px;padding:9px;margin-top:8px;background:#fafafb;">
+      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+        <input type="text" maxlength="200" placeholder="${H(KINDS[kind].ph)}" value="${H(r.title)}" ${set('title')} style="${IN}flex:3 1 240px;min-width:180px;">
+        <label style="font-size:11.5px;color:#666;">${kind === 'objective' ? 'Target date' : 'Due'} <input type="date" value="${H(r.due)}" ${set('due')} style="${IN}"></label>
+        ${extra}
+        <button type="button" title="Remove" onclick="wmOut.del('${ctx}','${kind}',${i})" style="${BT}color:#a33;">Remove</button>
+      </div>
+      <input type="text" maxlength="500" placeholder="${detailPh}" value="${H(r.detail)}" ${set('detail')} style="${IN}width:100%;margin-top:7px;box-sizing:border-box;">
+    </div>`;
+  }
+  function draw(ctx){
+    const m = M[ctx]; if(!m) return; const el = document.getElementById(m.mount); if(!el) return;
+    const f = m.first || 'the employee';
+    const n = Object.values(m.rows).reduce((s, a) => s + a.length, 0);
+    el.innerHTML = `<div style="border:1px solid #d9d9de;border-radius:12px;padding:14px 16px;background:#fff;margin:14px 0;">
+      <div style="font-weight:700;font-size:15px;">Next steps from this appraisal</div>
+      <p style="font-size:12.5px;color:#666;margin:4px 0 8px;line-height:1.5;">Record what has to happen as a result of this appraisal. When it is finalised, everything below is loaded automatically: tasks, training on ${H(f)}'s profile, and personal objectives on the board. Nothing needs to be captured twice.</p>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:4px;">
+        <button type="button" style="${BT}" onclick="wmOut.suggest('${ctx}')">Suggest from KPIs rated 2 or below</button>
+        <button type="button" style="${BT}" onclick="wmOut.fromText('${ctx}')">Turn the agreed objectives text into personal objectives</button>
+      </div>
+      ${Object.keys(KINDS).map(k => `<div style="margin-top:14px;"><div style="font-weight:700;font-size:13.5px;">${KINDS[k].title} <span style="font-weight:400;color:#888;font-size:12px;">(${m.rows[k].filter(r => String(r.title).trim()).length})</span></div>
+        <div style="font-size:11.5px;color:#777;margin-top:2px;">${H(KINDS[k].hint(f))}</div>
+        ${m.rows[k].map((r, i) => rowHtml(ctx, k, r, i)).join('')}
+        <button type="button" style="${BT}margin-top:8px;" onclick="wmOut.add('${ctx}','${k}')">${KINDS[k].add}</button></div>`).join('')}
+      ${m.late ? `<div style="margin-top:14px;"><button type="button" style="${BT}background:#b21616;color:#fff;border-color:#b21616;" onclick="wmOut.applyLate('${ctx}')">Create these now (${n})</button></div>` : ''}
+    </div>`;
+  }
+  window.wmOut = {
+    mount(ctx, mountId, o){
+      const prev = M[ctx];
+      const keep = prev && prev.id === o.id && prev.mount === mountId;
+      M[ctx] = { rows: keep ? prev.rows : { action:[], training:[], objective:[] }, id:o.id, mount:mountId, getKpis:o.getKpis || (() => []), getObjText:o.getObjText || (() => ''), first:o.first, late:!!o.late };
+      draw(ctx);
+    },
+    add(ctx, kind){ const m = M[ctx]; if(!m) return; m.rows[kind].push({ title:'', detail:'', due: kind === 'objective' ? plus(365) : kind === 'training' ? plus(60) : plus(14), priority:'medium', delivery:'', kpi:'' }); draw(ctx); },
+    del(ctx, kind, i){ const m = M[ctx]; if(!m) return; m.rows[kind].splice(i, 1); draw(ctx); },
+    set(ctx, kind, i, f, v){ const m = M[ctx]; if(m && m.rows[kind][i]) m.rows[kind][i][f] = v; },
+    suggest(ctx){
+      const m = M[ctx]; if(!m) return; let added = 0;
+      (m.getKpis() || []).forEach(k => {
+        if(k.rating == null || k.rating === '' || Number(k.rating) > 2) return;
+        const t = 'Improvement plan: ' + k.title; if(m.rows.action.some(r => r.title === t)) return;
+        m.rows.action.push({ title:t, detail:`Rated ${k.rating} out of 5. Agree what will change, the support needed and how progress will be checked.`, due:plus(30), priority:'high', delivery:'', kpi:k.id }); added++;
+      });
+      draw(ctx);
+      if(!added){ const el = document.getElementById(m.mount); if(el) el.insertAdjacentHTML('afterbegin', '<div style="font-size:12.5px;color:#666;padding:6px 0;">No KPI is rated 2 or below yet (select the ratings above first), or the suggestions are already in the list.</div>'); }
+    },
+    fromText(ctx){
+      const m = M[ctx]; if(!m) return; const lines = String(m.getObjText() || '').split(/\n+/).map(s => s.replace(/^\s*(?:[-*•]|\d+[.)])\s*/, '').trim()).filter(s => s.length > 3);
+      lines.forEach(t => { if(!m.rows.objective.some(r => r.title === t.slice(0, 200))) m.rows.objective.push({ title:t.slice(0, 200), detail:'', due:plus(365), priority:'medium', delivery:'', kpi:'' }); });
+      draw(ctx);
+    },
+    collect(ctx){
+      const m = M[ctx]; if(!m) return [];
+      const out = []; Object.keys(m.rows).forEach(k => m.rows[k].forEach(r => { const t = String(r.title || '').trim(); if(t) out.push({ kind:k, title:t, detail:String(r.detail || '').trim(), due:r.due || '', priority:r.priority || 'medium', delivery:r.delivery || '', kpi:r.kpi || '' }); }));
+      return out;
+    },
+    clear(ctx){ delete M[ctx]; },
+    async applyLate(ctx){
+      const m = M[ctx]; if(!m) return; const outs = window.wmOut.collect(ctx);
+      if(!outs.length){ toast('Add at least one action, training item or objective first.', 'error'); return; }
+      const ok = await window.wmApplyOutcomes(m.id, outs); if(ok){ window.wmOut.clear(ctx); try{ await openAppraisalDetail(m.id); }catch(e){} }
+    }
+  };
+
+  /* ---------- applying outcomes from the app ---------- */
+  async function refreshAfterOutcomes(){
+    try{ await Promise.all([typeof loadTasks === 'function' ? loadTasks() : 0, typeof loadTraining === 'function' ? loadTraining() : 0]); }catch(e){}
+    try{ if(typeof updateNavBadges === 'function') updateNavBadges(); }catch(e){}
+  }
+  window.wmApplyOutcomes = async function(id, outs){
+    const { data, error } = await sbc().rpc('appraisal_apply_outcomes', { p_appraisal:id, p_outcomes:outs });
+    if(error || !data || !data.ok){
+      const missing = error && /function|schema cache|does not exist/i.test(error.message || '');
+      toast(missing ? 'The R80 database update has not been run yet, so the next steps could not be created. Run qashe-watchman-schema-r80-appraisal-outcomes.sql in Supabase.' : 'Could not create the next steps: ' + ((data && data.error) || (error && error.message) || 'unknown error'), 'error');
+      return false;
+    }
+    await refreshAfterOutcomes();
+    if(data.already) toast('The next steps for this appraisal were already created.', 'info');
+    else toast(`${data.outcomes} next step${data.outcomes === 1 ? '' : 's'} created: tasks, training and personal objectives are loaded.`, 'success');
+    return true;
+  };
+
+  /* ---------- 2. the appraisal report (PDF) ---------- */
+  const band = p => { const n = Number(p); return n < 100 ? 'Below expectation' : n === 100 ? 'Achieved' : 'Above expectation'; };
+  const rate = p => p == null ? '–' : (Math.round(Number(p) / 20) + ' / 5');
+  const REPORT_TITLE = a => `Appraisal report ${a.ref_code} (${day(a.period_start)} to ${day(a.period_end)})`;
+  async function loadOutcomes(id){ try{ const { data, error } = await sbc().from('appraisal_outcomes').select('*').eq('appraisal_id', id).order('created_at', { ascending:true }); return error ? [] : (data || []); }catch(e){ return []; } }
+
+  window.wmAppraisalReport = async function(id, mode){
+    mode = mode || 'view'; const a = appraisalById(id); if(!a) return;
+    if(a.status !== 'finalized'){ toast('The report is available once the appraisal is finalised.', 'error'); return; }
+    if(mode !== 'blob') showLoader('Generating the appraisal report…');
+    try{
+      const { jsPDF } = await import('https://cdn.jsdelivr.net/npm/jspdf@4.2.1/+esm'); const doc = new jsPDF({ unit:'pt', format:'a4' });
+      const L = { mL:38, cW:519, y:110, bottom:842 - 70, newPage(){ doc.addPage('a4', 'p'); L.y = 110; } }; const K = wmPdfKit(doc, L);
+      let logo = null; if(STATE.org.logo_url){ try{ logo = await fetchImageForDocx(STATE.org.logo_url); }catch(e){} }
+      const person = personById(a.personnel_id), pos = a.position_id ? positionById(a.position_id) : null;
+      const { data: kpis } = await sbc().from('appraisal_kpis').select('*').eq('appraisal_id', id).order('sort_order', { ascending:true });
+      const outs = await loadOutcomes(id); const ks = kpis || [];
+      doc.setFont('helvetica', 'bold'); doc.setFontSize(18); doc.setTextColor(20, 20, 22); doc.text('Performance Appraisal Report', L.mL, L.y + 18); L.y += 32;
+      doc.setFont('helvetica', 'normal'); doc.setFontSize(10); doc.setTextColor(110, 110, 118); doc.text(`${person ? person.full_name : ''}${pos ? ' · ' + pos.title : ''}`, L.mL, L.y + 8); L.y += 24; doc.setTextColor(0, 0, 0);
+      const ov = Number(a.overall_achievement_pct || 0);
+      K.chips([[band(ov), ov < 100 ? K.col.red : K.col.green], ['Overall ' + ov.toFixed(1) + '%', K.col.blue], [ks.length + ' KPI' + (ks.length === 1 ? '' : 's'), K.col.grey]]);
+      K.heading('Appraisal details', 13);
+      K.table(null, [['Employee', person ? person.full_name : '—'], ['Position', pos ? pos.title : '—'], ['Line manager', memberName(a.line_manager_id)], ['Appraisal period', `${fmtDate(day(a.period_start))} to ${fmtDate(day(a.period_end))}`], ['Reference', a.ref_code], ['Self-assessment submitted', a.self_submitted_at ? fmtDate(day(a.self_submitted_at)) : '—'], ['Finalised', a.completed_at ? fmtDate(day(a.completed_at)) : '—']], { widths:[14, 34] });
+      K.heading('Results by KPI', 13);
+      K.table(['KPI', 'Weight', 'Self', 'Manager', 'Final %', 'Outcome'], ks.map(k => [k.kpi_title, (k.weight || 0) + '%', rate(k.self_achievement_pct), rate(k.manager_achievement_pct), k.final_achievement_pct == null ? '–' : Number(k.final_achievement_pct).toFixed(0) + '%', k.final_achievement_pct == null ? '–' : band(k.final_achievement_pct)]), { widths:[30, 8, 8, 9, 9, 16], noBoldFirst:false });
+      const noted = ks.filter(k => k.self_actual_notes || k.manager_actual_notes);
+      if(noted.length){ K.heading('Notes on the KPIs', 13); K.table(['KPI', 'Employee notes', 'Manager notes'], noted.map(k => [k.kpi_title, k.self_actual_notes || '—', k.manager_actual_notes || '—']), { widths:[22, 30, 30] }); }
+      if(a.self_comment){ K.heading("Employee's comment", 13); K.para(a.self_comment); }
+      if(a.manager_comment){ K.heading("Line manager's comment", 13); K.para(a.manager_comment); }
+      const low = ks.filter(k => k.final_achievement_pct != null && Number(k.final_achievement_pct) < 60);
+      if(low.length){ K.heading('Opportunities for Improvement', 13); K.list(low.map(k => `${k.kpi_title}: rated ${rate(k.final_achievement_pct)}`), false); }
+      if(a.agreed_objectives){ K.heading('Agreed objectives for the next period', 13); K.para(a.agreed_objectives); }
+      const by = k => outs.filter(o => o.kind === k);
+      if(by('action').length){ K.heading('Actions agreed', 13); K.table(['Action', 'Due', 'Reference'], by('action').map(o => [o.title + (o.detail ? ': ' + o.detail : ''), o.due_date ? fmtDate(day(o.due_date)) : '—', 'Task']), { widths:[48, 14, 12] }); }
+      if(by('training').length){ K.heading('Training identified', 13); K.table(['Training', 'Due', 'Training register'], by('training').map(o => [o.title + (o.detail ? ': ' + o.detail : ''), o.due_date ? fmtDate(day(o.due_date)) : '—', o.created_ref || '—']), { widths:[48, 14, 14] }); }
+      if(by('objective').length){ K.heading('Personal objectives', 13); K.table(['Ref', 'Objective', 'Measure', 'Target date'], by('objective').map(o => [o.created_ref || '—', o.title, o.detail || '—', o.due_date ? fmtDate(day(o.due_date)) : '—']), { widths:[10, 34, 28, 14] }); }
+      K.heading('Sign-off', 13);
+      L.y += 6; [['Employee', person ? person.full_name : ''], ['Line manager', memberName(a.line_manager_id)]].forEach(([r, n]) => {
+        K.ens(46); doc.setFont('helvetica', 'normal'); doc.setFontSize(10); doc.setTextColor(20, 20, 22); doc.text(`${r}: ${n}`, L.mL, L.y + 10);
+        doc.setDrawColor(150, 150, 155); doc.setLineWidth(0.6); doc.line(L.mL, L.y + 36, L.mL + 250, L.y + 36); doc.line(L.mL + 280, L.y + 36, L.mL + 420, L.y + 36);
+        doc.setFontSize(8); doc.setTextColor(110, 110, 118); doc.text('Signature', L.mL, L.y + 46); doc.text('Date', L.mL + 280, L.y + 46); L.y += 60; });
+      const info = { docNo: a.ref_code, rev:'0', revDate: fmtDate(day(a.completed_at || a.updated_at)), status:'Finalised', reviewers:[{ name: memberName(a.line_manager_id), date: day(a.manager_submitted_at || a.completed_at) }], approver:null, approverText:'—' };
+      wmPdfFrame(doc, { title:'Performance Appraisal Report', logo, info, disclaimer:'Confidential personnel record. This report is generated from the finalised appraisal in QaSHE Watchman and is held on the employee\'s personal file.' });
+      hideLoader();
+      const fname = `${a.ref_code} - ${(person ? person.full_name : 'Appraisal')} - Appraisal Report.pdf`;
+      if(mode === 'blob') return { blob: doc.output('blob'), name: fname };
+      if(mode === 'download'){ doc.save(fname); toast('Report downloaded.', 'success'); }
+      else { window.open(doc.output('bloburl'), '_blank'); toast("Report opened: use your browser's print option to print it.", 'success'); }
+    }catch(e){ hideLoader(); console.error(e); toast('Could not generate the report: ' + (e.message || e), 'error'); }
+  };
+
+  /* save the report on the person's profile (replaces the earlier copy of the same appraisal) */
+  window.wmSaveAppraisalReport = async function(id, quiet){
+    const a = appraisalById(id); if(!a || a.status !== 'finalized') return false;
+    try{
+      const gen = await window.wmAppraisalReport(id, 'blob'); if(!gen) return false;
+      const file = new File([gen.blob], gen.name, { type:'application/pdf' });
+      const path = `${STATE.org.id}/personnel/${a.personnel_id}/${Date.now()}-${sanitizeFileName(gen.name)}`;
+      const up = await STATE.supabase.storage.from('documents').upload(path, file, evidenceUploadOpts(file));
+      if(up.error){ if(!quiet) toast('Could not save the report to the profile: ' + up.error.message, 'error'); return false; }
+      const title = REPORT_TITLE(a);
+      const { data: old } = await STATE.supabase.from('personnel_documents').select('id,storage_path').eq('personnel_id', a.personnel_id).eq('title', title);
+      const { error } = await STATE.supabase.from('personnel_documents').insert({ organisation_id: STATE.org.id, personnel_id: a.personnel_id, doc_type:'other', title, issuer: STATE.org.name || null,
+        issue_date: day(a.completed_at) || new Date().toISOString().slice(0, 10), confidential:true, storage_path:path, file_name:gen.name, file_type:'application/pdf', file_size:file.size, uploaded_by: STATE.user.id });
+      if(error){ await STATE.supabase.storage.from('documents').remove([path]); if(!quiet) toast('Could not save the report record: ' + error.message, 'error'); return false; }
+      if(old && old.length){ try{ await STATE.supabase.from('personnel_documents').delete().in('id', old.map(o => o.id)); await STATE.supabase.storage.from('documents').remove(old.map(o => o.storage_path).filter(Boolean)); }catch(e){} }
+      toast('Appraisal report saved on ' + ((personById(a.personnel_id) || {}).full_name || 'the') + "'s profile (Documents).", 'success');
+      return true;
+    }catch(e){ console.error(e); if(!quiet) toast('Could not save the report: ' + (e.message || e), 'error'); return false; }
+  };
+
+  /* ---------- app wiring: the appraisal panel ---------- */
+  try{
+    const _o = window.openAppraisalDetail;
+    window.openAppraisalDetail = async function(id){
+      const r = await _o.apply(this, arguments);
+      try{
+        const a = appraisalById(id), slot = document.getElementById('appraisal-detail-slot'); if(!a || !slot) return r;
+        const person = personById(a.personnel_id), first = person ? String(person.full_name).split(' ')[0] : 'the employee';
+        if(a.status === 'self_assessment_done'){
+          const ta = document.getElementById('mgr-agreed-objectives'); if(!ta || document.getElementById('r80-out-in')) return r;
+          const { data: ks } = await sbc().from('appraisal_kpis').select('id,kpi_title').eq('appraisal_id', id);
+          const card = ta.closest('.detail-card'); if(!card) return r;
+          card.insertAdjacentHTML('beforebegin', '<div id="r80-out-in"></div>');
+          window.wmOut.mount('app', 'r80-out-in', { id, first, getKpis: () => (ks || []).map(k => { const el = document.getElementById('mgr-rating-' + k.id); return { id:k.id, title:k.kpi_title, rating: el && el.value !== '' ? Number(el.value) : null }; }), getObjText: () => ta.value });
+        } else if(a.status === 'finalized' && !document.getElementById('r80-fin')){
+          const outs = await loadOutcomes(id);
+          const { data: saved } = await sbc().from('personnel_documents').select('id,created_at').eq('personnel_id', a.personnel_id).eq('title', REPORT_TITLE(a)).order('created_at', { ascending:false }).limit(1);
+          const anchor = document.getElementById('r41-links') || slot.querySelector('.detail-meta'); if(!anchor) return r;
+          const ico = { action:'Task', training:'Training', objective:'Personal objective' };
+          anchor.insertAdjacentHTML('afterend', `<div id="r80-fin" style="margin:10px 0 14px;">
+            <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+              <button class="btn-small primary" onclick="wmAppraisalReport('${id}','view')">Appraisal report (PDF)</button>
+              <button class="btn-small" onclick="wmAppraisalReport('${id}','download')">Download</button>
+              <button class="btn-small" onclick="wmSaveAppraisalReport('${id}').then(()=>openAppraisalDetail('${id}'))">${saved && saved.length ? 'Save the report to the profile again' : 'Save report to profile'}</button>
+              <span style="font-size:12px;color:var(--text-faint);">${saved && saved.length ? 'Saved on the profile ' + fmtDate(day(saved[0].created_at)) + '.' : 'Not yet saved on the profile.'}</span></div>
+            ${outs.length ? `<div style="margin-top:10px;font-size:12.5px;"><b>Created from this appraisal</b>${outs.map(o => `<div style="padding:4px 0;border-bottom:1px solid var(--border);">${H(ico[o.kind] || o.kind)} · <b>${H(o.title)}</b> <span style="color:var(--text-faint);">${o.due_date ? 'due ' + fmtDate(day(o.due_date)) : ''}${o.created_ref && o.created_ref !== 'Task' ? ' · ' + H(o.created_ref) : ''}</span></div>`).join('')}</div>` : ''}
+            ${!outs.length && !a.outcomes_applied_at ? '<div id="r80-late"></div>' : ''}</div>`);
+          if(!outs.length && !a.outcomes_applied_at) window.wmOut.mount('late', 'r80-late', { id, first, late:true, getKpis: () => [], getObjText: () => a.agreed_objectives || '' });
+        }
+      }catch(e){ console.warn('R80 appraisal panel', e); }
+      return r; };
+  }catch(e){}
+
+  /* create the outcomes and save the report when the manager finalises in the app */
+  try{
+    const _f = window.finalizeAppraisal;
+    window.finalizeAppraisal = async function(id){
+      const outs = window.wmOut.collect('app');
+      const r = await _f.apply(this, arguments);
+      try{
+        await loadAppraisals(); const a = appraisalById(id);
+        if(a && a.status === 'finalized'){
+          if(outs.length) await window.wmApplyOutcomes(id, outs);
+          window.wmOut.clear('app');
+          await window.wmSaveAppraisalReport(id, true).then(ok => { if(ok) toast('The appraisal report is saved on the personal profile.', 'success'); });
+          try{ await openAppraisalDetail(id); }catch(e){}
+        }
+      }catch(e){ console.warn('R80 finalise', e); }
+      return r; };
+  }catch(e){}
+
+  /* ---------- 3. personal objectives board ---------- */
+  const COLS = [['planned', 'Planned', '#6b7280'], ['in_progress', 'In progress', '#2e5aa8'], ['achieved', 'Achieved', '#2e7d4f'], ['not_achieved', 'Not achieved', '#b3261e']];
+  const B = { rows:[], person:'', q:'' };
+  async function loadPO(){
+    const { data, error } = await sbc().from('personal_objectives').select('*').order('target_date', { ascending:true });
+    if(error){ B.err = error.message; B.rows = []; return; } B.err = ''; B.rows = data || [];
+  }
+  const apRef = id => { const a = id && (STATE.appraisals || []).find(x => x.id === id); return a ? a.ref_code : ''; };
+  function boardHtml(){
+    const people = (STATE.personnel || []).filter(p => p.status !== 'inactive' && p.status !== 'archived').sort((a, b) => String(a.full_name).localeCompare(String(b.full_name)));
+    const rows = B.rows.filter(r => (!B.person || r.personnel_id === B.person) && (!B.q || (r.title + ' ' + (r.measure || '')).toLowerCase().includes(B.q.toLowerCase())));
+    const today = new Date().toISOString().slice(0, 10);
+    const card = r => { const p = personById(r.personnel_id), od = r.target_date && r.target_date < today && ['planned', 'in_progress'].includes(r.status);
+      return `<div draggable="true" ondragstart="event.dataTransfer.setData('text/plain','${r.id}')" style="background:#fff;border:1px solid #dcdce2;border-radius:10px;padding:10px 11px;margin-bottom:9px;cursor:grab;">
+        <div style="font-size:11px;color:#777;display:flex;justify-content:space-between;"><span>${H(r.ref_code)}${r.appraisal_id ? ' · from ' + H(apRef(r.appraisal_id)) : ''}</span><span style="${od ? 'color:#b3261e;font-weight:700;' : ''}">${r.target_date ? fmtDate(r.target_date) : ''}${od ? ' · overdue' : ''}</span></div>
+        <div style="font-weight:700;font-size:13.5px;margin:3px 0;">${H(r.title)}</div>
+        <div style="font-size:12px;color:#444;">${H(p ? p.full_name : '')}</div>
+        ${r.measure ? `<div style="font-size:12px;color:#666;margin-top:3px;">Measure: ${H(r.measure)}</div>` : ''}
+        ${r.progress_notes ? `<div style="font-size:12px;color:#444;margin-top:5px;background:#f4f4f6;border-radius:6px;padding:5px 7px;white-space:pre-wrap;">${H(r.progress_notes)}</div>` : ''}
+        <div style="display:flex;gap:6px;margin-top:8px;flex-wrap:wrap;">
+          <select onchange="wmPO.status('${r.id}',this.value)" style="${IN}padding:4px 6px;font-size:12px;">${COLS.map(c => `<option value="${c[0]}" ${r.status === c[0] ? 'selected' : ''}>${c[1]}</option>`).join('')}</select>
+          <button type="button" style="${BT}padding:4px 9px;font-size:12px;" onclick="wmPO.note('${r.id}')">Progress note</button></div>
+        <div id="po-n-${r.id}"></div></div>`; };
+    return `<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;padding:16px 20px;border-bottom:1px solid #e3e3e8;background:#fff;">
+        <div><div style="font-size:19px;font-weight:700;">Personal Objectives Board</div><div style="font-size:12.5px;color:#666;">Objectives and targets for individual people, mostly agreed in appraisals. Drag a card to change its status.</div></div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+          <select onchange="wmPO.filter('person',this.value)" style="${IN}"><option value="">Everyone</option>${people.map(p => `<option value="${p.id}" ${B.person === p.id ? 'selected' : ''}>${H(p.full_name)}</option>`).join('')}</select>
+          <input type="search" placeholder="Search" value="${H(B.q)}" oninput="wmPO.filter('q',this.value)" style="${IN}width:150px;">
+          <button class="btn-small" onclick="wmPO.print()">Print</button>
+          <button class="btn-primary" onclick="wmPO.form()">+ Personal objective</button>
+          <button class="btn-small" onclick="wmPO.close()">Close</button></div></div>
+      <div id="po-form" style="padding:0 20px;"></div>
+      ${B.err ? `<div style="padding:14px 20px;color:#b3261e;font-size:13px;">${/relation|schema cache|does not exist/i.test(B.err) ? 'The R80 database update has not been run yet. Run qashe-watchman-schema-r80-appraisal-outcomes.sql in Supabase.' : H(B.err)}</div>` : ''}
+      <div style="display:grid;grid-template-columns:repeat(4,minmax(220px,1fr));gap:14px;padding:16px 20px;overflow:auto;align-items:start;">
+        ${COLS.map(c => { const list = rows.filter(r => r.status === c[0]); return `<div ondragover="event.preventDefault()" ondrop="wmPO.drop(event,'${c[0]}')" style="background:#f1f1f4;border-radius:12px;padding:10px;min-height:160px;">
+          <div style="font-weight:700;font-size:13px;margin-bottom:9px;display:flex;align-items:center;gap:7px;"><span style="width:10px;height:10px;border-radius:50%;background:${c[2]};display:inline-block;"></span>${c[1]} <span style="color:#777;font-weight:400;">${list.length}</span></div>
+          ${list.map(card).join('') || '<div style="font-size:12px;color:#999;padding:8px 2px;">Nothing here</div>'}</div>`; }).join('')}
+      </div>`;
+  }
+  function paint(){ const el = document.getElementById('r80-board'); if(el) el.innerHTML = boardHtml(); }
+  window.wmPO = {
+    async open(){
+      let el = document.getElementById('r80-board');
+      if(!el){ el = document.createElement('div'); el.id = 'r80-board'; el.style.cssText = 'position:fixed;inset:0;z-index:8700;background:#f7f7f9;overflow:auto;'; document.body.appendChild(el); }
+      el.style.display = 'block'; el.innerHTML = '<div style="padding:30px;">Loading…</div>';
+      try{ if(typeof loadAppraisals === 'function' && !(STATE.appraisals || []).length) await loadAppraisals(); }catch(e){}
+      await loadPO(); paint();
+    },
+    close(){ const el = document.getElementById('r80-board'); if(el) el.style.display = 'none'; },
+    filter(k, v){ B[k] = v; const act = document.activeElement, id = act && act.type === 'search'; paint(); if(id){ const s = document.querySelector('#r80-board input[type=search]'); if(s){ s.focus(); s.setSelectionRange(s.value.length, s.value.length); } } },
+    async status(id, st){ const { error } = await sbc().from('personal_objectives').update({ status:st }).eq('id', id); if(error){ toast('Could not update: ' + error.message, 'error'); return; } const r = B.rows.find(x => x.id === id); if(r) r.status = st; paint(); },
+    drop(ev, st){ ev.preventDefault(); const id = ev.dataTransfer.getData('text/plain'); if(id) window.wmPO.status(id, st); },
+    note(id){ const r = B.rows.find(x => x.id === id), el = document.getElementById('po-n-' + id); if(!el || !r) return;
+      el.innerHTML = `<textarea rows="3" id="po-t-${id}" style="${IN}width:100%;box-sizing:border-box;margin-top:7px;" placeholder="Progress, evidence, what is next">${H(r.progress_notes || '')}</textarea><button type="button" style="${BT}margin-top:5px;" onclick="wmPO.saveNote('${id}')">Save note</button>`; },
+    async saveNote(id){ const v = (document.getElementById('po-t-' + id) || {}).value || ''; const { error } = await sbc().from('personal_objectives').update({ progress_notes:v.trim() || null }).eq('id', id); if(error){ toast('Could not save: ' + error.message, 'error'); return; } const r = B.rows.find(x => x.id === id); if(r) r.progress_notes = v.trim() || null; paint(); },
+    form(){
+      const f = document.getElementById('po-form'); if(!f) return;
+      const people = (STATE.personnel || []).filter(p => p.status !== 'inactive' && p.status !== 'archived').sort((a, b) => String(a.full_name).localeCompare(String(b.full_name)));
+      f.innerHTML = `<div style="background:#fff;border:1px solid #d9d9de;border-radius:12px;padding:14px;margin-top:14px;display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+        <select id="po-f-p" style="${IN}"><option value="">Person…</option>${people.map(p => `<option value="${p.id}" ${B.person === p.id ? 'selected' : ''}>${H(p.full_name)}</option>`).join('')}</select>
+        <input id="po-f-t" type="text" maxlength="200" placeholder="Personal objective" style="${IN}flex:3 1 260px;">
+        <input id="po-f-m" type="text" maxlength="500" placeholder="How it is measured" style="${IN}flex:2 1 200px;">
+        <label style="font-size:12px;color:#666;">Target date <input id="po-f-d" type="date" value="${plus(365)}" style="${IN}"></label>
+        <button class="btn-primary" onclick="wmPO.save()">Save</button><button class="btn-small" onclick="document.getElementById('po-form').innerHTML=''">Cancel</button></div>`; },
+    async save(){
+      const g = i => (document.getElementById(i) || {}).value || '';
+      if(!g('po-f-p') || !g('po-f-t').trim()){ toast('Choose the person and describe the objective.', 'error'); return; }
+      const { error } = await sbc().from('personal_objectives').insert({ organisation_id: STATE.org.id, personnel_id:g('po-f-p'), title:g('po-f-t').trim(), measure:g('po-f-m').trim() || null, target_date:g('po-f-d') || null, created_by: STATE.user.id });
+      if(error){ toast('Could not save: ' + error.message, 'error'); return; }
+      toast('Personal objective added.', 'success'); await loadPO(); paint();
+    },
+    print(){
+      const rows = B.rows.filter(r => !B.person || r.personnel_id === B.person);
+      const w = window.open('', '_blank'); if(!w) return;
+      w.document.write(`<html><head><title>Personal Objectives</title><style>body{font-family:Arial,sans-serif;padding:24px;font-size:12px}table{border-collapse:collapse;width:100%}th,td{border:1px solid #bbb;padding:6px;text-align:left;vertical-align:top}th{background:#eee}</style></head><body><h2>${H(STATE.org.name)}: Personal Objectives</h2><table><tr><th>Ref</th><th>Person</th><th>Objective</th><th>Measure</th><th>Target date</th><th>Status</th><th>Source</th></tr>${rows.map(r => { const p = personById(r.personnel_id); return `<tr><td>${H(r.ref_code)}</td><td>${H(p ? p.full_name : '')}</td><td>${H(r.title)}</td><td>${H(r.measure || '')}</td><td>${r.target_date ? fmtDate(r.target_date) : ''}</td><td>${H((COLS.find(c => c[0] === r.status) || [])[1] || r.status)}</td><td>${H(apRef(r.appraisal_id))}</td></tr>`; }).join('')}</table></body></html>`);
+      w.document.close(); w.print(); }
+  };
+  window.openPersonalObjectivesBoard = window.wmPO.open;
+})();
+
+
+/* ============================================================================
+   R81: Document Management tidy-up. Search and Develop stay on top; the status bar, the Master Register information
+   and tools, and the Sections A to D are collapsed behind drop-down arrows. Section C shows the departments as blocks
+   (click one to open its own register); Section D holds the next available numbers.
+   ============================================================================ */
+(function(){
+  'use strict';
+  const css = document.createElement('style');
+  css.textContent = `
+  details.wm-fold{background:var(--bg-card,#fff);border:1px solid var(--border,#e3e3e8);border-radius:12px;margin:10px 0;overflow:hidden}
+  details.wm-fold>summary{list-style:none;cursor:pointer;display:flex;align-items:center;gap:10px;padding:12px 16px;font-weight:800;font-size:14.5px;color:#3A3836;user-select:none}
+  details.wm-fold>summary::-webkit-details-marker{display:none}
+  details.wm-fold>summary::before{content:'';width:8px;height:8px;border-right:2.5px solid #3A3836;border-bottom:2.5px solid #3A3836;transform:rotate(-45deg);transition:transform .15s;flex:none;margin-right:4px}
+  details.wm-fold[open]>summary::before{transform:rotate(45deg)}
+  details.wm-fold>summary:hover{background:rgba(0,0,0,.03)}
+  details.wm-fold>summary .mr-sec{margin:0;flex:1}
+  details.wm-fold>summary .wm-fold-sub{font-weight:400;font-size:12px;color:var(--text-faint,#777)}
+  details.wm-fold>.wm-fold-body{padding:0 14px 14px}
+  details.wm-fold>.wm-fold-body>.panel{margin-top:4px}
+  details.wm-fold>.wm-fold-body>.toolbar{margin-top:0}
+  details.wm-fold>.wm-fold-body>.detail-card{border:none;box-shadow:none;padding:6px 2px;margin-top:0}
+  `;
+  document.head.appendChild(css);
+  const E = s => escapeHtml(String(s == null ? '' : s));
+  const F = () => (STATE._fold = STATE._fold || {});
+  window.wmFold = function(el){ F()[el.dataset.k] = el.open; };
+  const mk = (k, title, sub) => { const d = document.createElement('details'); d.className = 'wm-fold'; d.id = 'wm-fold-' + k; d.dataset.k = k; if(F()[k]) d.open = true;
+    d.setAttribute('ontoggle', 'wmFold(this)');
+    d.innerHTML = `<summary><span>${E(title)}</span>${sub ? `<span class="wm-fold-sub">${E(sub)}</span>` : ''}</summary><div class="wm-fold-body"></div>`; return d; };
+
+  /* hub: the status bar behind an arrow */
+  function tidyHub(){
+    const st = document.querySelector('.doc-hub .dh-stats'); if(!st || st.closest('#wm-fold-stat')) return;
+    const d = mk('stat', 'Status overview', 'Numbers on the register, approved, in review, drafts, past review date');
+    st.parentNode.insertBefore(d, st); d.querySelector('.wm-fold-body').appendChild(st); st.style.display = ''; st.style.marginTop = '0';
+    d.style.display = STATE._docSubtab === 'master' ? '' : 'none';
+  }
+
+  /* the Master Documents Register page */
+  function deptGrid(){
+    let rows = []; try{ rows = window.wmMrRows ? window.wmMrRows() : []; }catch(e){}
+    const m = {}; rows.forEach(r => { (m[r.dept || 'Unfiled'] = m[r.dept || 'Unfiled'] || []).push(r); });
+    const names = Object.keys(m).sort((a, b) => a === 'Unfiled' ? 1 : b === 'Unfiled' ? -1 : a.localeCompare(b));
+    return { names, html: names.length ? `<p style="font-size:12px;color:var(--text-faint);margin:2px 0 8px;">${rows.length} documents in ${names.length} department${names.length === 1 ? '' : 's'}. Click a department to open its own register.</p><div class="dpt-grid">${names.map(n => { const k = m[n], ty = new Set(k.map(r => r.type).filter(Boolean)).size;
+      return `<button class="dpt-tile" onclick="wmDeptOpen(${E(JSON.stringify(n))})"><b>${k.length}</b><span>${E(n)}</span><small>${ty} document type${ty === 1 ? '' : 's'}</small></button>`; }).join('')}</div>` : '<p style="font-size:12.5px;color:var(--text-faint);">No documents are filed yet.</p>' };
+  }
+  function tidyRoot(){
+    const root = document.getElementById('mr2-root'); if(!root) return;
+    const stray = document.getElementById('dpt-panel'); if(stray) stray.remove();
+    if(root.querySelector(':scope > .wm-fold')){ const c = document.querySelector('#wm-fold-c .wm-fold-body'); if(c){ const g = deptGrid(); c.innerHTML = g.html; const s = document.querySelector('#wm-fold-c .wm-fold-sub'); if(s) s.textContent = g.names.length + ' departments'; } return; }
+    const kids = [...root.children];
+    const info = kids.find(n => n.classList.contains('detail-card')), tb = kids.find(n => n.classList.contains('toolbar')), bulk = kids.find(n => n.id === 'mr-bulk');
+    const secs = kids.filter(n => n.classList.contains('mr-sec')), panels = kids.filter(n => n.classList.contains('panel'));
+    const last = kids.filter(n => n.classList.contains('detail-card')).pop();
+    const out = [];
+    if(info){ const d = mk('info', 'Master Documents Register: information, search filters and tools', 'Admin tools, filters, upload, export and print');
+      const b = d.querySelector('.wm-fold-body'); b.appendChild(info); if(tb) b.appendChild(tb); if(bulk) b.appendChild(bulk); out.push(d); }
+    [['a', secs[0], panels[0]], ['b', secs[1], panels[1]]].forEach(([k, sec, pan]) => { if(!sec || !pan) return;
+      const d = mk(k, ''); const sm = d.querySelector('summary'); sm.innerHTML = ''; sm.appendChild(sec); d.querySelector('.wm-fold-body').appendChild(pan); out.push(d); });
+    const g = deptGrid(); const dc = mk('c', 'Section C: Documents by department', g.names.length + ' departments'); dc.querySelector('.wm-fold-body').innerHTML = g.html; out.push(dc);
+    if(last && last !== info){ const hd = last.querySelector('.panel-head'); if(hd) hd.remove(); const dd = mk('d', 'Section D: Next available numbers', 'The next number to use in each department and document type'); dd.querySelector('.wm-fold-body').appendChild(last); out.push(dd); }
+    out.forEach(d => root.appendChild(d));
+  }
+  function tidy(){ try{ tidyHub(); }catch(e){ console.warn('R81 hub', e); } try{ tidyRoot(); }catch(e){ console.warn('R81 root', e); } }
+
+  { const o = window.renderMasterRegisterPage;
+    if(typeof o === 'function') window.renderMasterRegisterPage = renderMasterRegisterPage = function(){ const r = o.apply(this, arguments); tidy();
+      [400, 1700, 2600].forEach(t => setTimeout(tidy, t)); return r; }; }
+  { const o = window.switchDocSubtab;
+    if(typeof o === 'function') window.switchDocSubtab = function(tab){ const r = o.apply(this, arguments); try{ tidyHub(); const w = document.getElementById('wm-fold-stat'); if(w) w.style.display = STATE._docSubtab === 'master' ? '' : 'none'; }catch(e){} return r; }; }
+  /* searching opens Sections A and B so the results are visible */
+  { const o = window.dhSearch;
+    if(typeof o === 'function') window.dhSearch = function(v){ if(String(v || '').trim()){ F().a = true; F().b = true; ['a', 'b'].forEach(k => { const d = document.getElementById('wm-fold-' + k); if(d) d.open = true; }); }
+      const r = o.apply(this, arguments); setTimeout(() => { ['a', 'b'].forEach(k => { const d = document.getElementById('wm-fold-' + k); if(d && F()[k]) d.open = true; }); }, 50); return r; }; }
 })();
 
 </script>
