@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<meta name="wm-release" content="R81 2026-12-02"><meta charset="UTF-8">
+<meta name="wm-release" content="R84 2026-12-03"><meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>QaSHE Watchman</title>
 <link rel="manifest" href="manifest.json">
@@ -1498,6 +1498,7 @@
           </svg>
         </div>
         <span>Watchman</span>
+        <button id="wm-refresh" type="button" title="Refresh the data and stay on this page" aria-label="Refresh" onclick="wmRefresh()" style="margin-left:auto;border:1px solid var(--border,#ddd);background:#fff;border-radius:8px;width:32px;height:32px;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;flex:none;"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="#3A3836" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 10-2.3 5.7"/><polyline points="20 4 20 11 13 11"/></svg></button>
       </div>
       <div class="nav-group-label">Overview</div>
       <div class="nav-item active" data-mod="overview" onclick="showModule('overview')"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/></svg> Overview</div>
@@ -3810,6 +3811,7 @@ const RENDERERS = {
         <div class="field span2"><label>Name</label><input id="sf-name" placeholder="Company name"></div>
         <div class="field"><label>Risk classification</label><select id="sf-risk">
           <option value="low">Low risk to business</option>
+          <option value="medium">Medium risk to business</option>
           <option value="high">High risk to business</option>
         </select></div>
         <div class="field"><label>Your account number <span style="font-weight:400;color:var(--text-faint);">(optional)</span></label><input id="sf-account" placeholder="Your vendor / supplier account or ID"></div>
@@ -3870,6 +3872,8 @@ const RENDERERS = {
         <div class="field"><label>Position / designation</label><input id="cf-contact-position" placeholder="e.g. SHEQ Manager"></div>
         <div class="field"><label>Contact email</label><input id="cf-contact-email" type="email"></div>
         <div class="field"><label>Contact phone</label><input id="cf-contact-phone"></div>
+        <div class="field span3" id="cf-more-contacts" style="padding:0;"></div>
+        <div class="field span3" style="padding:0;"><button type="button" class="btn-small" onclick="wmCust.addContactRow()">+ Add another contact</button></div>
         <div class="field"><label>Account owner</label><select id="cf-owner">${memberOptions(STATE.user.id)}</select></div>
       </div>
       <div class="form-actions">
@@ -10504,7 +10508,7 @@ window.submitSupplier = async function(){
   await loadSuppliers();
   renderSuppliersTable();
   updateNavBadges();
-  toast(`${newSup.ref_code} added: ${newSup.risk_classification === 'high' ? 'requires a qualification audit before approval.' : 'ready to approve onto quarterly monitoring.'}`, 'success');
+  toast(`${newSup.ref_code} added: ${newSup.risk_classification !== 'low' ? 'needs its assessment first; the approver then decides whether a physical audit is required.' : 'ready to approve onto quarterly monitoring.'}`, 'success');
 };
 
 function renderSuppliersTable(){
@@ -10523,7 +10527,7 @@ function renderSuppliersTable(){
       <td class="mono-cell">${s.ref_code}</td>
       <td class="strong">${s.name}</td>
       <td>${s.scope_of_supply||'—'}</td>
-      <td><span class="sev-badge ${s.risk_classification==='high'?'critical':'minor'}" style="text-transform:capitalize;">${s.risk_classification}</span></td>
+      <td><span class="sev-badge ${s.risk_classification==='high'?'critical':s.risk_classification==='medium'?'major':'minor'}" style="text-transform:capitalize;">${s.risk_classification}</span></td>
       <td>${escapeHtml(supplierOwnerName(s))}</td>
       <td>${dateStatusBadge(s.next_review_date, s.status==='removed')}</td>
       <td>${supScorePill(s)}</td>
@@ -10583,7 +10587,7 @@ async function openSupplierDetail(id){
 
       ${renderAssessmentSection('supplier', s.id, assessments || [], s.risk_classification)}
 
-      ${s.risk_classification === 'high' ? renderHighRiskQualification(s, qualAudit) : renderLowRiskMonitoring(s, reviews)}
+      ${s.risk_classification !== 'low' ? renderHighRiskQualification(s, qualAudit, assessments || []) : renderLowRiskMonitoring(s, reviews)}
     </div>
   `;
   if(typeof sfAppendBacklinks === 'function') sfAppendBacklinks('sup-detail-slot','supplier',id);
@@ -10623,6 +10627,7 @@ const ASSESSMENT_SCALE = [
   { value: 3, label: 'In progress' },
   { value: 4, label: 'Non compliant' },
   { value: 5, label: 'Negligent' },
+  { value: 6, label: 'Not applicable' },
 ];
 
 function assessmentOutcome(entityType, avgScore){
@@ -10691,13 +10696,7 @@ window.toggleNewAssessmentForm = function(entityType, entityId){
         <input type="text" id="asm-notes-${it.id}" placeholder="Notes (optional)" style="display:block; width:100%; border:1px solid var(--border); border-radius:6px; padding:6px 8px; font-size:12px;">
       </div>
     `).join('')}
-    ${entityType === 'supplier' ? `<div class="field" style="margin-bottom:12px;"><label>Physical audit required?</label>
-      <select id="asm-physical-required">
-        <option value="auto">Decide automatically from risk classification and score</option>
-        <option value="yes">Yes, require one regardless</option>
-        <option value="no">No</option>
-      </select>
-    </div>` : ''}
+    ${entityType === 'supplier' ? `<input type="hidden" id="asm-physical-required" value="auto"><p style="font-size:12px; color:var(--text-faint); margin:0 0 12px;">Once this assessment is saved, the approver answers "Physical audit required?" on the supplier's approval panel.</p>` : ''}
     <div class="field" style="margin-bottom:12px;"><label>Overall notes</label><textarea id="asm-overall-notes"></textarea></div>
     <div class="form-actions">
       <button class="btn-cancel" onclick="toggleNewAssessmentForm('${entityType}','${entityId}')">Cancel</button>
@@ -10715,7 +10714,10 @@ window.submitAssessment = async function(entityType, entityId){
     if(!sel || !sel.value){ alert('Score every item before saving.'); return; }
     scores.push({ item: it, score: parseInt(sel.value, 10), notes: document.getElementById('asm-notes-'+it.id).value.trim() });
   }
-  const avgScore = scores.reduce((s,x)=>s+x.score,0) / scores.length;
+  /* 6 = Not applicable: kept on the record but left out of the average */
+  const _scored = scores.filter(x => x.score !== 6);
+  if(!_scored.length){ alert('Every item is marked Not applicable. Score at least one item.'); return; }
+  const avgScore = _scored.reduce((s,x)=>s+x.score,0) / _scored.length;
   const outcome = assessmentOutcome(entityType, avgScore);
 
   let physicalRequired = false;
@@ -10725,7 +10727,7 @@ window.submitAssessment = async function(entityType, entityId){
     else if(choice === 'no') physicalRequired = false;
     else {
       const supplier = supplierById(entityId);
-      physicalRequired = (supplier && supplier.risk_classification === 'high') || avgScore > 3;
+      physicalRequired = (supplier && supplier.risk_classification !== 'low') || avgScore > 3;
     }
   }
 
@@ -10823,25 +10825,85 @@ window.toggleAssessmentItemActive = async function(itemId, entityType, newVal){
   renderAssessmentItemsManager(entityType);
 };
 
-function renderHighRiskQualification(s, qualAudit){
-  return `
-  <div class="detail-card" style="margin-bottom:0; padding:16px;">
-    <div class="panel-head" style="margin-bottom:8px;"><h3 style="font-family:Arial,Helvetica,sans-serif; font-size:15px; font-weight:600;">Qualification audit</h3></div>
-    <p style="font-size:12.5px; color:var(--text-faint); margin-bottom:12px;">High-risk suppliers can't be approved until a qualification audit's report has been approved and issued. Schedule one from Audits, then link it here.</p>
-    ${qualAudit ? `
-      <div class="linked-task-chip" style="margin-bottom:10px;"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M8 12l3 3 5-6"/></svg>${qualAudit.audit_ref}: ${qualAudit.title} · ${pill(qualAudit.status)}</div>
-      <div><a href="#" onclick="showModule('audits'); setTimeout(()=>openAuditDetail('${qualAudit.id}'),0); return false;" style="color:var(--red); font-size:12.5px;">Open audit →</a></div>
-    ` : `
-      <div class="field span3" style="margin-bottom:10px;">
-        <label>Link an existing audit</label>
-        <select id="sd-qual-audit"><option value="">— choose an audit —</option>${STATE.audits.map(a=>`<option value="${a.id}">${a.audit_ref}: ${a.title}</option>`).join('')}</select>
-      </div>
-      <button class="btn-small primary" onclick="linkQualificationAudit('${s.id}')">Link audit</button>
-    `}
-    ${s.status !== 'approved' ? `<div style="margin-top:14px;"><button class="btn-small primary" onclick="approveSupplier('${s.id}')">Approve supplier</button>
-      <p style="font-size:11.5px; color:var(--text-faint); margin-top:6px;">Rejected by the database unless the linked audit's report is approved and issued.</p></div>` : ''}
+function renderHighRiskQualification(s, qualAudit, assessments){
+  assessments = assessments || [];
+  const latest = assessments[0], hasAssessment = assessments.length > 0, canApprove = STATE.myRole === 'admin' || STATE.myRole === 'manager';
+  const approved = s.status === 'approved', decided = s.audit_required !== null && s.audit_required !== undefined;
+  const issued = qualAudit && qualAudit.status === 'report_issued';
+  const step = (n, title, state, body) => `<div style="display:flex; gap:12px; padding:14px 0; border-top:1px solid var(--border);">
+      <div style="flex:none; width:26px; height:26px; border-radius:50%; display:flex; align-items:center; justify-content:center; font-size:12px; font-weight:700; ${state === 'done' ? 'background:#1B8E3E; color:#fff;' : state === 'open' ? 'background:var(--red); color:#fff;' : 'background:#e6e6ea; color:#888;'}">${state === 'done' ? '&#10003;' : n}</div>
+      <div style="flex:1; min-width:0;"><div style="font-weight:700; font-size:13.5px; margin-bottom:4px;">${title}</div>${body}</div></div>`;
+  const note = t => `<div style="font-size:12.5px; color:var(--text-faint); line-height:1.5;">${t}</div>`;
+  const outcomeLine = a => { const o = assessmentOutcome('supplier', Number(a.overall_score)); return `<b>${fmtDate(a.assessment_date)}</b>: score ${Number(a.overall_score).toFixed(1)}/5, <span style="color:${o.color}; font-weight:600;">${o.text}</span>`; };
+
+  const s1 = step(1, 'Assessment', hasAssessment ? 'done' : 'open', hasAssessment
+    ? `<div style="font-size:13px;">${outcomeLine(latest)}</div>`
+    : `${note('The supplier assessment must be completed before the audit question can be answered.')}<button class="btn-small primary" style="margin-top:8px;" onclick="toggleNewAssessmentForm('supplier','${s.id}'); document.getElementById('new-assessment-form-supplier-${s.id}').scrollIntoView({behavior:'smooth',block:'center'})">+ New Assessment</button>`);
+
+  let s2body;
+  if(!hasAssessment) s2body = note('Available once the assessment is complete.');
+  else if(approved && decided) s2body = `<div style="font-size:13px;"><b>${s.audit_required ? 'Yes' : 'No'}</b>${s.audit_required ? (qualAudit ? ': ' + qualAudit.audit_ref + ', report issued' : '') : ': ' + escapeHtml(s.audit_decision_reason || '')}</div>`;
+  else if(!canApprove) s2body = decided ? note(s.audit_required ? 'A physical audit is required.' : 'No physical audit is required.') : note('The approver (an administrator or manager) answers this question.');
+  else s2body = `<div style="display:flex; gap:22px; margin:2px 0 8px;">
+      <label style="display:flex; align-items:center; gap:6px; font-size:13px; cursor:pointer;"><input type="radio" name="sup-audit-req" value="yes" ${decided && s.audit_required ? 'checked' : ''} onchange="supAuditChoice('yes')" style="width:auto;"> Yes</label>
+      <label style="display:flex; align-items:center; gap:6px; font-size:13px; cursor:pointer;"><input type="radio" name="sup-audit-req" value="no" ${decided && !s.audit_required ? 'checked' : ''} onchange="supAuditChoice('no')" style="width:auto;"> No</label></div>
+    <div id="sup-audit-yes" style="display:${decided && s.audit_required ? 'block' : 'none'};">
+      ${note('The qualification audit must be completed and passed (report approved and issued) before the supplier can be approved. Schedule it from Audits, then link it here.')}
+      ${qualAudit ? `<div class="linked-task-chip" style="margin:10px 0 6px;"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M8 12l3 3 5-6"/></svg>${qualAudit.audit_ref}: ${qualAudit.title} · ${pill(qualAudit.status)}</div>
+        <a href="#" onclick="showModule('audits'); setTimeout(()=>openAuditDetail('${qualAudit.id}'),0); return false;" style="color:var(--red); font-size:12.5px;">Open audit &rarr;</a>`
+      : `<div style="display:flex; gap:8px; margin-top:10px; flex-wrap:wrap;"><select id="sd-qual-audit" style="flex:1; min-width:200px;"><option value="">— choose an audit —</option>${STATE.audits.map(a=>`<option value="${a.id}">${a.audit_ref}: ${a.title}</option>`).join('')}</select>
+        <button class="btn-small primary" onclick="supSaveAuditDecision('${s.id}', true)">Link audit</button></div>`}
+      ${!decided ? `<div style="margin-top:10px;"><button class="btn-small" onclick="supSaveAuditDecision('${s.id}', true)">Save: audit required</button></div>` : ''}
+    </div>
+    <div id="sup-audit-no" style="display:${decided && !s.audit_required ? 'block' : 'none'};">
+      <label style="font-size:12px; font-weight:600;">Reason a physical audit is not needed (required)</label>
+      <textarea id="sup-audit-reason" rows="3" maxlength="1500" style="width:100%; box-sizing:border-box; margin-top:4px;" placeholder="e.g. Established OEM supplier, ISO 9001 and 45001 certificates verified, low-hazard scope of supply.">${escapeHtml(s.audit_decision_reason || '')}</textarea>
+    </div>`;
+  const s2 = step(2, 'Physical audit required?', !hasAssessment ? 'wait' : (approved && decided ? 'done' : 'open'), s2body);
+
+  let s3body;
+  if(approved && decided) s3body = `<div style="font-size:13px;"><b>Approved</b>${s.approved_date ? ' on ' + fmtDate(String(s.approved_date).slice(0, 10)) : ''}.</div>`;
+  else if(approved && !decided) s3body = `${note('A new assessment was recorded, so the audit question has to be answered again before this supplier is re-approved.')}${canApprove && hasAssessment ? `<button class="btn-small primary" style="margin-top:8px;" onclick="supApprove('${s.id}')">Re-approve supplier</button>` : ''}`;
+  else if(!hasAssessment) s3body = note('Complete the assessment first.');
+  else if(!canApprove) s3body = note('Only an administrator or manager can approve a supplier.');
+  else s3body = `<button class="btn-small primary" id="sup-approve-btn" onclick="supApprove('${s.id}')">Approve supplier</button><div style="font-size:11.5px; color:var(--text-faint); margin-top:6px;">${decided && s.audit_required && !issued ? 'Waiting for the qualification audit report to be approved and issued.' : 'The database checks every step above before it approves.'}</div>`;
+  const s3 = step(3, 'Approval', approved && decided ? 'done' : 'wait', s3body);
+
+  return `<div class="detail-card" style="margin-bottom:0; padding:16px 18px;">
+    <div class="panel-head" style="margin-bottom:2px;"><h3 style="font-family:Arial,Helvetica,sans-serif; font-size:15px; font-weight:600;">Supplier approval <span style="font-weight:400; font-size:12px; color:var(--text-faint); text-transform:capitalize;">· ${s.risk_classification} risk</span></h3></div>
+    ${s1}${s2}${s3}
   </div>`;
 }
+
+window.supAuditChoice = function(v){
+  const y = document.getElementById('sup-audit-yes'), n = document.getElementById('sup-audit-no');
+  if(y) y.style.display = v === 'yes' ? 'block' : 'none'; if(n) n.style.display = v === 'no' ? 'block' : 'none';
+};
+window.supSaveAuditDecision = async function(supplierId, required){
+  const patch = { audit_required: !!required, audit_decision_reason: null, audit_decided_by: STATE.user.id, audit_decided_at: new Date().toISOString() };
+  const sel = document.getElementById('sd-qual-audit'); if(sel && sel.value) patch.qualification_audit_id = sel.value;
+  const { error } = await STATE.supabase.from('suppliers').update(patch).eq('id', supplierId);
+  if(error){ toast(/audit_required|column|schema cache/i.test(error.message) ? 'The R83 database update has not been run yet. Run qashe-watchman-schema-r83-supplier-approval-rule.sql in Supabase.' : 'Could not save: ' + error.message, 'error'); return; }
+  await loadSuppliers(); openSupplierDetail(supplierId);
+};
+window.supApprove = async function(supplierId){
+  const s = supplierById(supplierId); if(!s) return;
+  const choice = (document.querySelector('input[name="sup-audit-req"]:checked') || {}).value || (s.audit_required === true ? 'yes' : s.audit_required === false ? 'no' : '');
+  if(!choice){ toast('Answer "Physical audit required?" first.', 'error'); return; }
+  const patch = { status:'approved', approved_date: todayISO(), audit_decided_by: STATE.user.id, audit_decided_at: new Date().toISOString() };
+  if(choice === 'no'){
+    const reason = ((document.getElementById('sup-audit-reason') || {}).value || '').trim();
+    if(reason.length < 5){ toast('A reason is required when no physical audit is needed.', 'error'); return; }
+    patch.audit_required = false; patch.audit_decision_reason = reason;
+  } else { patch.audit_required = true; patch.audit_decision_reason = null; const sel = document.getElementById('sd-qual-audit'); if(sel && sel.value) patch.qualification_audit_id = sel.value; }
+  const { error } = await STATE.supabase.from('suppliers').update(patch).eq('id', supplierId);
+  if(error){
+    if(/audit_required|column|schema cache/i.test(error.message)){ toast('The R83 database update has not been run yet. Run qashe-watchman-schema-r83-supplier-approval-rule.sql in Supabase.', 'error'); return; }
+    const w = document.getElementById('sup-status-warning'); if(w) w.innerHTML = `<div class="warn-note"><svg viewBox="0 0 24 24"><path d="M12 3l10 18H2L12 3z"/><line x1="12" y1="10" x2="12" y2="14"/><line x1="12" y1="17" x2="12" y2="17.01"/></svg><div>${escapeHtml(error.message)}</div></div>`;
+    toast(error.message, 'error'); return;
+  }
+  await loadSuppliers(); openSupplierDetail(supplierId); renderSuppliersTable(); updateNavBadges(); toast('Supplier approved.', 'success');
+};
 
 function renderLowRiskMonitoring(s, reviews){
   if(!reviews.length){
@@ -10986,7 +11048,7 @@ window.toggleSupplierEdit = function(id){
     <div class="form-grid">
       <div class="field span2"><label>Name</label><input id="se-name" value="${escapeHtml(s.name||'')}"></div>
       <div class="field"><label>Your account number</label><input id="se-account" value="${escapeHtml(s.account_number||'')}" placeholder="Your vendor / supplier account or ID"></div>
-      <div class="field"><label>Risk classification</label><select id="se-risk"><option value="low" ${s.risk_classification==='low'?'selected':''}>Low risk to business</option><option value="high" ${s.risk_classification==='high'?'selected':''}>High risk to business</option></select></div>
+      <div class="field"><label>Risk classification</label><select id="se-risk"><option value="low" ${s.risk_classification==='low'?'selected':''}>Low risk to business</option><option value="medium" ${s.risk_classification==='medium'?'selected':''}>Medium risk to business</option><option value="high" ${s.risk_classification==='high'?'selected':''}>High risk to business</option></select></div>
       <div class="field span3"><label>Scope of supply <span style="font-weight:400;color:var(--text-faint);">(changing it prompts a re-assessment)</span></label><input id="se-scope" value="${escapeHtml(s.scope_of_supply||'')}"></div>
       <div class="field"><label>Internal owner (all personnel)</label><select id="se-owner">${supplierOwnerOptions(s)}</select></div>
       <div class="field"><label>Contact name</label><input id="se-cname" value="${escapeHtml(s.contact_name||'')}"></div>
@@ -11627,7 +11689,7 @@ const IMPORT_SPECS = {
     columns: [
       {key:'name', label:'Name', required:true, type:'text', example:'ABC Fabrication (Pty) Ltd'},
       {key:'account_number', label:'Your Account Number (optional)', required:false, type:'text', example:'SUP-00456', aliases:['Account Number','Account No','Vendor Number','Supplier Number']},
-      {key:'risk_classification', label:'Risk (high/low)', required:true, type:'enum', values:['high','low'], example:'low'},
+      {key:'risk_classification', label:'Risk (high/medium/low)', required:true, type:'enum', values:['high','medium','low'], example:'low'},
       {key:'scope_of_supply', label:'Scope of Supply', required:false, type:'text', example:'Structural steel fabrication'},
       {key:'contact_name', label:'Contact Name', required:false, type:'text', example:''},
       {key:'contact_email', label:'Contact Email', required:false, type:'text', example:''},
@@ -23339,6 +23401,7 @@ function renderComplianceDashboard(){
     const notAuthorised = supplierAssessments.filter(a=>a.outcome && a.outcome.startsWith('Not Authorised')).length;
     const byRisk = [
       { label:'High risk', count: suppliers.filter(s=>s.risk_classification==='high').length, color:'#B21616' },
+      { label:'Medium risk', count: suppliers.filter(s=>s.risk_classification==='medium').length, color:'#EF6C00' },
       { label:'Low risk', count: suppliers.filter(s=>s.risk_classification==='low').length, color:'#A6A6A6' },
     ];
 
@@ -27136,7 +27199,7 @@ const SUP_CERT_CATS = {
   coida:'COIDA letter of good standing', insurance:'Insurance', iso:'ISO / management system certificate',
   professional:'Professional registration / accreditation', licence:'Licence / permit', other:'Other',
 };
-const SUP_EXPECTED = { high:['company_registration','bbbee','tax_compliance','coida','insurance'], low:['company_registration','tax_compliance'] };
+const SUP_EXPECTED = { high:['company_registration','bbbee','tax_compliance','coida','insurance'], medium:['company_registration','bbbee','tax_compliance','insurance'], low:['company_registration','tax_compliance'] };
 const SUP_CONTRACT_TYPES = { contract:'Contract', sla:'Service level agreement', purchase_order:'Purchase order', nda:'NDA', other:'Other' };
 
 async function loadSupplierExtras(){
@@ -27164,7 +27227,7 @@ function supPendingCount(sid){ return (STATE.supplierCerts||[]).filter(c=>c.supp
 function supAddDays(iso, n){ const d = new Date(iso+'T00:00:00'); d.setDate(d.getDate()+n); return d.toISOString().slice(0,10); }
 // Annual re-assessment for high-risk suppliers (12 months after the last assessment, or after approval if never assessed)
 function supplierAnnualDue(s){
-  if(s.risk_classification !== 'high' || !['approved','conditional'].includes(s.status)) return null;
+  if(s.risk_classification === 'low' || !['approved','conditional'].includes(s.status)) return null;
   const la = supLatestAssessment(s.id);
   const base = la ? la.assessment_date : (s.approved_date || (s.created_at||'').slice(0,10));
   return base ? supAddDays(String(base).slice(0,10), 365) : null;
@@ -27173,7 +27236,7 @@ function supplierAnnualDue(s){
   supplierReassessmentReason = function(s, d){
     const r = _srr(s, d); if(r) return r;
     const due = supplierAnnualDue(s);
-    if(due && due < todayISO()) return `The annual re-assessment of this high-risk supplier was due on ${fmtDate(due)}`;
+    if(due && due < todayISO()) return `The annual re-assessment of this supplier was due on ${fmtDate(due)}`;
     return null;
   }; }
 
@@ -30186,7 +30249,7 @@ supplierReassessmentReason = function(s, d){
   const p = supPerf(s); if(p.reason) return p.reason;
   if(s.reassessment_required && !SUP_LEGACY_FLAG.test(s.reassessment_reason||'')) return s.reassessment_reason || 'Flagged for re-assessment';
   const due = supplierAnnualDue(s);
-  if(due && due < todayISO()) return `The annual re-assessment of this high-risk supplier was due on ${fmtDate(due)}`;
+  if(due && due < todayISO()) return `The annual re-assessment of this supplier was due on ${fmtDate(due)}`;
   return null;
 };
 window.supApplyNcRule = async function(supplierId){
@@ -30249,7 +30312,7 @@ renderSuppliersTable = function(){
     <tr><th>Ref</th><th>Account no.</th><th>Name</th><th>Scope</th><th>Risk</th><th>Owner</th><th>Review</th><th>Score</th><th>NCR performance</th><th>Onboarding questionnaire</th><th>Status</th></tr>
     ${rows.map(s=>{ const p = supPerf(s); const why = supplierReassessmentReason(s, null); return `<tr class="clickable" onclick="openSupplierDetail('${s.id}')">
       <td class="mono-cell">${s.ref_code}</td><td class="mono-cell">${escapeHtml(s.account_number||'—')}</td><td class="strong">${escapeHtml(s.name)}</td><td>${escapeHtml(s.scope_of_supply||'—')}</td>
-      <td><span class="sev-badge ${s.risk_classification==='high'?'critical':'minor'}" style="text-transform:capitalize;">${s.risk_classification}</span></td>
+      <td><span class="sev-badge ${s.risk_classification==='high'?'critical':s.risk_classification==='medium'?'major':'minor'}" style="text-transform:capitalize;">${s.risk_classification}</span></td>
       <td>${escapeHtml(supplierOwnerName(s))}</td><td>${dateStatusBadge(s.next_review_date, s.status==='removed')}</td><td>${supScorePill(s)}</td>
       <td><span class="sev-badge" style="background:${p.band.c};color:#fff;" title="${p.band.t}: ${p.ncs.length} NC(s) logged">${p.rating}% ${p.band.t}</span><div style="font-size:10.5px;color:#777;margin-top:2px;">${p.ncs.length} NC${p.ncs.length===1?'':'s'}${p.sinceNcs.length?` · ${p.sinceNcs.length} since assessment`:''}</div></td>
       <td>${supQCell(s)}</td>
@@ -30416,27 +30479,46 @@ async function renderSurveyPage(token, quick){
   if(q && info.quick_rating !== q){ const r = await STATE.supabase.rpc('survey_public_quick', { p_token: token, p_rating: q }); saved = !!(r.data && r.data.ok); }
   else if(info.quick_rating){ q = info.quick_rating; saved = true; }
   const faces = n => `<button style="background:${SV_LABELS[n][1]}" class="${q===n?'on':''}" onclick="svPick(${n})" title="${SV_LABELS[n][0]}">${n}</button>`;
+  const txt = { wrong:'', better:'', comments:'' };
+  const isLow = () => (q && q <= 3) || Object.values(answers).some(n => n <= 3);
+  const reviewPopup = () => {
+    if(!info.google_review_url) return;
+    const d = document.createElement('div'); d.id = 'sv-review';
+    d.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;z-index:99999;padding:20px;';
+    d.innerHTML = `<div style="background:#fff;border-radius:16px;max-width:420px;width:100%;padding:28px 24px;text-align:center;font-family:Arial,Helvetica,sans-serif;box-shadow:0 20px 60px rgba(0,0,0,.35);"><div style="font-size:44px;line-height:1;">⭐</div><h2 style="margin:10px 0 6px;font-size:21px;color:#222;">Thank you for your feedback</h2><p style="color:#555;font-size:14.5px;line-height:1.5;margin:0 0 18px;">Would you also take a minute to share your experience of ${PE(info.organisation_name||'us')} in a Google review? It helps other customers find us.</p><a href="${PE(info.google_review_url)}" target="_blank" rel="noopener" onclick="setTimeout(function(){var e=document.getElementById('sv-review');if(e)e.remove();},400)" style="display:block;background:${PE(info.brand||'#A52A22')};color:#fff;text-decoration:none;font-weight:800;padding:13px 16px;border-radius:10px;font-size:15px;">Leave a Google review</a><button onclick="document.getElementById('sv-review').remove()" style="margin-top:10px;background:none;border:0;color:#777;font-size:13.5px;cursor:pointer;padding:8px;">Maybe later</button></div>`;
+    document.body.appendChild(d);
+  };
   const draw = () => {
     if(done){ const lab = q ? SV_LABELS[q] : null;
-      ov.innerHTML = PUB_CSS + `<div class="pb"><div class="w">${pubHero(info,'Customer feedback','Thank you','Your feedback helps us improve.')}<div class="card" style="text-align:center;"><div style="font-size:64px;line-height:1;">${'★'.repeat(Math.round(info.avg||q||5))}</div><h2 style="margin:8px 0 0;">${PE(info.customer_name||'')}, we appreciate your time.</h2><p style="color:#555;">${lab?`Your overall rating: <b style="color:${lab[1]}">${q} / 5 · ${lab[0]}</b>`:''}</p></div></div></div>`; return; }
-    const total = (info.questions||[]).length, got = Object.keys(answers).length;
+      ov.innerHTML = PUB_CSS + `<div class="pb"><div class="w">${pubHero(info,'Customer feedback','Thank you','Your feedback helps us improve.')}<div class="card" style="text-align:center;"><div style="font-size:64px;line-height:1;">${'★'.repeat(Math.round(info.avg||q||5))}</div><h2 style="margin:8px 0 0;">${PE(info.customer_name||'')}, we appreciate your time.</h2><p style="color:#555;">${lab?`Your overall rating: <b style="color:${lab[1]}">${q} / 5 · ${lab[0]}</b>`:''}</p>${info.google_review_url?`<p style="margin-top:14px;"><a href="${PE(info.google_review_url)}" target="_blank" rel="noopener" style="font-weight:800;">Leave us a Google review</a></p>`:''}</div></div></div>`; return; }
+    const total = (info.questions||[]).length, got = Object.keys(answers).length, low = isLow();
     ov.innerHTML = PUB_CSS + `<div class="pb"><div class="w">${pubHero(info,'Customer feedback', `How are we doing${info.contact_name?', '+info.contact_name:''}?`, 'Takes about one minute. Your answers go straight to the team.')}
       ${saved ? `<div class="msg ok">✓ Your rating of ${q} / 5 has been recorded. You can add more detail below if you wish.</div>` : ''}
       <div class="card"><h3>Overall experience</h3><div class="rate">${[1,2,3,4,5].map(faces).join('')}</div><div style="text-align:center;font-weight:800;color:#666;min-height:20px;">${q?SV_LABELS[q][0]:'Tap a number: 1 is poor, 5 is excellent'}</div></div>
       ${total ? `<div class="card"><h3>Tell us more (${got} of ${total})</h3>${info.questions.map(x=>`<div class="qrow"><div class="q">${PE(x.question_text)}</div><div class="rate sm">${[1,2,3,4,5].map(n=>`<button style="background:${SV_LABELS[n][1]}" class="${answers[x.sort_order]===n?'on':''}" onclick="svAns(${x.sort_order},${n})">${n}</button>`).join('')}</div></div>`).join('')}</div>` : ''}
-      <div class="card"><h3>Comments</h3><textarea id="sv-comments" rows="4" placeholder="Anything we should know, praise or concern"></textarea></div>
+      ${low ? `<div class="card" style="border:2px solid #EF6C00;"><h3>Help us put this right</h3><p style="margin:0 0 10px;color:#555;font-size:14px;">We are sorry we did not meet your expectations. Please tell us a little more so we can fix it.</p>
+        <label style="font-weight:800;font-size:13.5px;">What went wrong? <span style="color:#D50000;">*</span></label><textarea id="sv-wrong" rows="3" oninput="svTxt('wrong',this.value)" placeholder="What happened?">${PE(txt.wrong)}</textarea>
+        <label style="font-weight:800;font-size:13.5px;display:block;margin-top:10px;">How can we do better? <span style="color:#D50000;">*</span></label><textarea id="sv-better" rows="3" oninput="svTxt('better',this.value)" placeholder="What would you like us to do differently?">${PE(txt.better)}</textarea></div>`
+      : `<div class="card"><h3>Comments</h3><textarea id="sv-comments" rows="4" oninput="svTxt('comments',this.value)" placeholder="Anything we should know, praise or concern">${PE(txt.comments)}</textarea></div>`}
       <div style="text-align:center;margin-top:18px;"><button class="btn" id="sv-submit" onclick="svSubmit()">Submit feedback</button></div>
       <div id="sv-msg"></div></div></div>`;
   };
-  window.svPick = async n => { const c = (document.getElementById('sv-comments')||{}).value; q = n; if(!saved){ const r = await STATE.supabase.rpc('survey_public_quick',{p_token:token,p_rating:n}); saved = !!(r.data&&r.data.ok); } else await STATE.supabase.rpc('survey_public_quick',{p_token:token,p_rating:n}); draw(); if(c) document.getElementById('sv-comments').value = c; };
-  window.svAns = (so,n) => { const c = (document.getElementById('sv-comments')||{}).value; answers[so] = n; draw(); if(c) document.getElementById('sv-comments').value = c; };
+  window.svTxt = (k, v) => { txt[k] = v; };
+  window.svPick = async n => { q = n; if(!saved){ const r = await STATE.supabase.rpc('survey_public_quick',{p_token:token,p_rating:n}); saved = !!(r.data&&r.data.ok); } else await STATE.supabase.rpc('survey_public_quick',{p_token:token,p_rating:n}); draw(); };
+  window.svAns = (so,n) => { answers[so] = n; draw(); };
   window.svSubmit = async () => {
+    const msg = document.getElementById('sv-msg'), low = isLow();
+    let comments = txt.comments.trim();
+    if(low){
+      const w = txt.wrong.trim(), bt = txt.better.trim();
+      if(w.length < 5 || bt.length < 5){ msg.innerHTML = `<div class="msg bad">Because you rated us 3 or lower, please tell us what went wrong and how we can do better.</div>`; return; }
+      comments = 'What went wrong: ' + w + '\nHow we can do better: ' + bt;
+    }
     const b = document.getElementById('sv-submit'); b.disabled = true; b.textContent = 'Sending…';
     const arr = Object.entries(answers).map(([so,r])=>({ sort_order:Number(so), rating:r }));
-    if(!arr.length && q){ /* overall only */ }
-    const { data } = await STATE.supabase.rpc('survey_public_submit', { p_token: token, p_answers: arr, p_comments: (document.getElementById('sv-comments')||{}).value || '' });
-    if(data && data.ok){ if(arr.length){ info.avg = arr.reduce((t,x)=>t+x.rating,0)/arr.length; } done = true; draw(); }
-    else { b.disabled = false; b.textContent = 'Submit feedback'; document.getElementById('sv-msg').innerHTML = `<div class="msg bad">${PE((data&&data.error)||'Could not send: please try again')}</div>`; }
+    const { data } = await STATE.supabase.rpc('survey_public_submit', { p_token: token, p_answers: arr, p_comments: comments });
+    if(data && data.ok){ if(arr.length){ info.avg = arr.reduce((t,x)=>t+x.rating,0)/arr.length; } done = true; draw(); reviewPopup(); }
+    else { b.disabled = false; b.textContent = 'Submit feedback'; msg.innerHTML = `<div class="msg bad">${PE(data && data.error === 'reason_required' ? 'Please tell us what went wrong and how we can do better.' : ((data&&data.error)||'Could not send: please try again'))}</div>`; }
   };
   draw();
 }
@@ -40010,7 +40092,7 @@ async function renderNcResponsePage(token){
       if(!off()) h = h.replace('<button class="btn-small" onclick="openImportModal(\'customers\')">', `<button class="btn-small" onclick="showModule('crm')" title="Pipeline, activities, account plans, targets and customer satisfaction">Open Customer Relationship Management</button>\n        <button class="btn-small" onclick="openImportModal('customers')">`);
       h = h.replace('<option value="inactive">Inactive</option>\n        </select>', `<option value="inactive">Inactive</option>\n        </select>\n        <select id="cust-filter-tier" onchange="renderCustomersTable()"><option value="">All tiers</option>${Object.keys(TIER).map(k => `<option value="${k}">${TIER[k]}</option>`).join('')}</select>\n        <select id="cust-filter-mgr" onchange="renderCustomersTable()"><option value="">All account managers</option>${(STATE.members||[]).map(m => `<option value="${m.user_id}">${E((m.profiles&&m.profiles.name)||'Unknown')}</option>`).join('')}</select>`);
       h = h.replace('<label>Account owner</label>', '<label>Account manager</label>');
-      h = h.replace('<div class="field"><label>Account manager</label><select id="cf-owner">', `<div class="field"><label>Sales representative</label><select id="cf-rep"><option value="">None</option>${memberOptions('')}</select></div>
+      h = h.replace('<div class="field"><label>Account manager</label><select id="cf-owner">', `<div class="field"><label>Sales representative</label><select id="cf-rep"><option value="">None</option>${wmCust.repOptions(null)}</select></div>
         <div class="field"><label>Tier</label><select id="cf-tier"><option value="">Not set</option>${Object.keys(TIER).map(k => `<option value="${k}">${TIER[k]}</option>`).join('')}</select></div>
         <div class="field"><label>Industry</label><input id="cf-industry" placeholder="e.g. Mining, Water utilities"></div>
         <div class="field span3"><label>Products or services we provide to this customer</label><textarea id="cf-products" placeholder="e.g. Mechanical seals, pump repairs, condition monitoring contract"></textarea></div>
@@ -40026,8 +40108,8 @@ async function renderNcResponsePage(token){
       await _s.apply(this, arguments);
       if(name && STATE.customers.length > before){
         const c = STATE.customers.filter(x => x.name === name).sort((a,b) => String(b.created_at).localeCompare(String(a.created_at)))[0];
-        const patch = { sales_rep_id:v['cf-rep'] || null, tier:v['cf-tier'] || null, industry:v['cf-industry'] || null, products_services:v['cf-products'] || null, customer_since:tdy() };
-        if(c && (patch.sales_rep_id || patch.tier || patch.industry || patch.products_services)){
+        const patch = Object.assign(wmCust.repPatch(v['cf-rep']), { tier:v['cf-tier'] || null, industry:v['cf-industry'] || null, products_services:v['cf-products'] || null, customer_since:tdy() });
+        if(c && (patch.sales_rep_id || patch.sales_rep_personnel_id || patch.tier || patch.industry || patch.products_services)){
           const { error } = await STATE.supabase.from('customers').update(patch).eq('id', c.id);
           if(error) toast('Added, but the extra details were not saved: ' + error.message + ' (run qashe-watchman-schema-crm.sql first)', 'error'); else { await loadCustomers(); renderCustomersTable(); }
         }
@@ -40071,7 +40153,7 @@ async function renderNcResponsePage(token){
       ['#send-survey-btn','#send-survey-result','#survey-detail-slot','#survey-history'].forEach(q => host.querySelector(q)?.remove());
       const meta = host.querySelector('.detail-meta');
       if(meta){
-        meta.insertAdjacentHTML('beforeend', `<div class="dm-item"><div class="l">Account manager</div><div class="v">${E(mname(c.account_owner_id))}</div></div><div class="dm-item"><div class="l">Sales representative</div><div class="v">${E(mname(c.sales_rep_id))}</div></div><div class="dm-item"><div class="l">Tier</div><div class="v">${tierBadge(c.tier)}</div></div><div class="dm-item"><div class="l">Industry</div><div class="v">${E(c.industry || '—')}</div></div><div class="dm-item"><div class="l">Customer since</div><div class="v">${c.customer_since ? fmtDate(c.customer_since) : '—'}</div></div>`);
+        meta.insertAdjacentHTML('beforeend', `<div class="dm-item"><div class="l">Account manager</div><div class="v">${E(mname(c.account_owner_id))}</div></div><div class="dm-item"><div class="l">Sales representative</div><div class="v">${E(wmCust.repName(c))}</div></div><div class="dm-item"><div class="l">Tier</div><div class="v">${tierBadge(c.tier)}</div></div><div class="dm-item"><div class="l">Industry</div><div class="v">${E(c.industry || '—')}</div></div><div class="dm-item"><div class="l">Customer since</div><div class="v">${c.customer_since ? fmtDate(c.customer_since) : '—'}</div></div>`);
         meta.insertAdjacentHTML('afterend', `<div style="margin:0 0 12px;"><div class="l" style="font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:var(--text-faint);">Products or services we provide to this customer</div><div style="font-size:13.5px;white-space:pre-wrap;">${E(c.products_services || 'Not recorded yet.')}</div>
           ${c.address || c.website ? `<div style="font-size:12.5px;color:var(--text-dim);margin-top:6px;">${E(c.address || '')}${c.address && c.website ? ' · ' : ''}${E(c.website || '')}</div>` : ''}</div>
           <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px;">${canW() ? `<button class="btn-small primary" onclick="custEdit('${c.id}')">Edit customer details</button>` : ''}${off() ? '' : `<button class="btn-small" onclick="crmOpenCustomer('${c.id}')">Open in Customer Relationship Management</button>`}</div><div id="cust-edit-slot"></div>`);
@@ -40085,7 +40167,7 @@ async function renderNcResponsePage(token){
       <div class="field span2"><label>Name</label><input id="ce-name" value="${E(c.name)}"></div>
       <div class="field"><label>Your account number</label><input id="ce-acc" value="${E(c.account_number || '')}"></div>
       <div class="field"><label>Account manager</label><select id="ce-mgr">${memberOptions(c.account_owner_id)}</select></div>
-      <div class="field"><label>Sales representative</label><select id="ce-rep"><option value="">None</option>${memberOptions(c.sales_rep_id)}</select></div>
+      <div class="field"><label>Sales representative</label><select id="ce-rep"><option value="">None</option>${wmCust.repOptions(c)}</select></div>
       <div class="field"><label>Status</label><select id="ce-status">${sel(c.status, [['active','Active'],['inactive','Inactive']])}</select></div>
       <div class="field"><label>Tier</label><select id="ce-tier">${sel(c.tier, [['', 'Not set']].concat(Object.keys(TIER).map(k => [k, TIER[k]])))}</select></div>
       <div class="field"><label>Industry</label><input id="ce-ind" value="${E(c.industry || '')}"></div>
@@ -40104,7 +40186,7 @@ async function renderNcResponsePage(token){
     const g = i => (document.getElementById(i) || {}).value || '';
     if(!g('ce-name').trim()){ toast('Name is required.', 'error'); return; }
     const c0 = customerById(id) || {};
-    const patch = { name:g('ce-name').trim(), account_number:g('ce-acc').trim() || null, account_owner_id:g('ce-mgr'), sales_rep_id:g('ce-rep') || null, status:g('ce-status'), tier:g('ce-tier') || null, industry:g('ce-ind').trim() || null,
+    const patch = { name:g('ce-name').trim(), account_number:g('ce-acc').trim() || null, account_owner_id:g('ce-mgr'), sales_rep_id:wmCust.repPatch(g('ce-rep')).sales_rep_id, sales_rep_personnel_id:wmCust.repPatch(g('ce-rep')).sales_rep_personnel_id, status:g('ce-status'), tier:g('ce-tier') || null, industry:g('ce-ind').trim() || null,
       customer_since:g('ce-since') || null, products_services:g('ce-prod').trim() || null, contact_name:g('ce-cn').trim(), contact_email:g('ce-ce').trim(), contact_phone:g('ce-cp').trim(), address:g('ce-addr').trim() || null, website:g('ce-web').trim() || null, notes:g('ce-notes').trim() || null };
     if(g('ce-cpos').trim() !== (c0.contact_position || '')) patch.contact_position = g('ce-cpos').trim() || null;
     const { error } = await STATE.supabase.from('customers').update(patch).eq('id', id);
@@ -40328,7 +40410,7 @@ async function renderNcResponsePage(token){
     const cts = D().contacts.filter(x => x.customer_id === id), ops = D().opps.filter(o => o.customer_id === id), acts = D().acts.filter(a => a.customer_id === id).sort((a,b) => String(b.scheduled_for).localeCompare(String(a.scheduled_for))), plan = D().plans.find(p => p.customer_id === id && p.plan_year === yr());
     body(`<div style="margin:10px 0;"><button class="btn-small" onclick="STATE._crmAcct=null;crmDraw()">← All accounts</button></div>
       <div class="detail-card" style="padding:16px;margin-bottom:12px;"><div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;"><div><div class="mono" style="font-size:11px;color:var(--text-faint);">${E(c.ref_code)}</div><h3 style="margin:2px 0 6px;font-family:Arial,Helvetica,sans-serif;">${E(c.name)} ${tierBadge(c.tier)}</h3>
-        <div style="font-size:13px;">Account manager: <b>${E(mname(c.account_owner_id))}</b> · Sales rep: <b>${E(mname(c.sales_rep_id))}</b>${c.industry ? ' · ' + E(c.industry) : ''}</div>
+        <div style="font-size:13px;">Account manager: <b>${E(mname(c.account_owner_id))}</b> · Sales rep: <b>${E(wmCust.repName(c))}</b>${c.industry ? ' · ' + E(c.industry) : ''}</div>
         <div style="font-size:13px;margin-top:6px;white-space:pre-wrap;"><b>We supply:</b> ${E(c.products_services || 'not recorded')}</div></div>
         <div style="display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap;">${canW() ? `<button class="btn-small primary" onclick="crmOppForm(null,'${id}')">+ Opportunity</button><button class="btn-small" onclick="crmActForm(null,'${id}')">+ Activity</button>` : ''}<button class="btn-small" onclick="showModule('customers');setTimeout(()=>openCustomerDetail('${id}'),0)">Edit in Customers</button></div></div></div>
       <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(340px,1fr));gap:14px;">
@@ -57088,6 +57170,9 @@ W.asset_watchman.ask = 'Can you show a client how the condition of their equipme
     ['R79','2026-12-02','Assets: forms by asset type, reminder date, AI certificate check, automatic nonconformances','The new asset form changes with the type of asset (forklift, first aid box, fire equipment and others). Choose the date the load test or renewal reminder arrives. The AI assistant reads PDF and Word certificates and flags mismatches. Every failed inspection item raises its own nonconformance with the inspection photos.',['assets'],REC],
     ['R80','2026-12-02','KPIs and appraisals: next steps created automatically, appraisal report on the profile, personal objectives board','When a manager finalises an appraisal (in the app or from the emailed link) the actions, training and personal objectives they record are created automatically: tasks for the person, training on their profile in the Training register, and personal objectives on the new Personal Objectives Board under Objectives and Targets. A Performance Appraisal Report (PDF) with the KPI results, comments, next steps and sign-off lines is saved on the person\'s profile. Already finalised appraisals can have their next steps added.',['appraisals','objectives','training','personnel'],REC],
     ['R81','2026-12-02','Document Management tidy-up','Search and Develop a Document stay on top. The status bar, the Master Documents Register information and tools, and Sections A to D sit behind drop-down arrows: Section A (created in Watchman), Section B (uploaded historical), Section C (all departments as blocks, click one to open its own register) and Section D (next available numbers).',['documents'],REC],
+    ['R82','2026-12-02','Refresh button, supplier assessment Not applicable, approve high-risk supplier without audit','A Refresh button beside the Watchman logo reloads the data and keeps you on the same page and tab (a browser refresh also returns you to the page). Supplier and customer assessment scoring gains 6: Not applicable, left out of the average. A high-risk supplier can be approved without a qualification audit by an administrator or manager who records a written justification, kept on the supplier record.',['suppliers','core'],REC],
+    ['R83','2026-12-03','Supplier approval rule: assessment, then physical audit decision','Suppliers can be rated Low, Medium or High risk. Medium and High risk: the assessment is completed first, then the approver answers Physical audit required?. Yes: the qualification audit must be completed and passed before approval. No: a reason is mandatory and the supplier can be approved straight away. Approved suppliers show as normal approved suppliers. A new assessment clears the answer so the question is asked again at re-approval. The approval panel is now three clear steps. Low risk needs only the onboarding questionnaire.',['suppliers'],REC],
+    ['R84','2026-12-03','Customers: multiple contacts, sales rep list, survey reasons, Google review, low rating NCR','Add several contacts when adding a customer. The sales representative is picked from the company list, so they do not need a Watchman invitation. A survey rating of 3 or lower asks the customer what went wrong and how we can do better. After a survey is submitted the customer is invited to leave a Google review (link set per company). A rating of 2 or below on the overall score or any question raises a Customer Complaint nonconformance automatically and sends a high priority task to the person chosen in the survey settings.',['customers','nonconformances'],REC],
   ];
   const has = m => { try{ return m === 'all' || (typeof orgHasModule === 'function' ? orgHasModule(m) !== false : true); }catch(e){ return true; } };
   function relevant(){ const inc = wmInception(); return WM_PLATFORM_CHANGES.filter(c => c[1] >= inc && c[4].some(has)); }
@@ -59466,6 +59551,123 @@ W.asset_watchman.ask = 'Can you show a client how the condition of their equipme
   { const o = window.dhSearch;
     if(typeof o === 'function') window.dhSearch = function(v){ if(String(v || '').trim()){ F().a = true; F().b = true; ['a', 'b'].forEach(k => { const d = document.getElementById('wm-fold-' + k); if(d) d.open = true; }); }
       const r = o.apply(this, arguments); setTimeout(() => { ['a', 'b'].forEach(k => { const d = document.getElementById('wm-fold-' + k); if(d && F()[k]) d.open = true; }); }, 50); return r; }; }
+})();
+
+
+/* ============================================================================
+   R82: Refresh button beside the Watchman logo. It reloads the data in place and returns to the same page and tab;
+   a browser refresh (F5) also comes back to the page you were on.
+   ============================================================================ */
+(function(){
+  'use strict';
+  const KEY = 'wm_resume';
+  const cur = () => { const a = document.querySelector('.nav-item.active[data-mod]'); return (a && a.dataset.mod) || STATE._wmMod || ''; };
+  const save = () => { try{ if(cur()) sessionStorage.setItem(KEY, JSON.stringify({ m:cur(), doc:STATE._docSubtab || '', adm:STATE._adminSubtab || '', org:STATE.org && STATE.org.id, t:Date.now() })); }catch(e){} };
+  { const o = window.showModule; window.showModule = showModule = function(mod){ const r = o.apply(this, arguments); setTimeout(save, 50); return r; }; }
+  window.addEventListener('beforeunload', save);
+  const restoreTabs = (d) => { try{
+    if(d.m === 'documents' && d.doc && typeof switchDocSubtab === 'function') setTimeout(() => { try{ switchDocSubtab(d.doc); }catch(e){} }, 900);
+    if(d.m === 'administration' && d.adm && typeof switchAdminSubtab === 'function') setTimeout(() => { try{ switchAdminSubtab(d.adm); }catch(e){} }, 900);
+  }catch(e){} };
+  /* a browser refresh: come back to the page you were on */
+  try{
+    const nav = (performance.getEntriesByType && performance.getEntriesByType('navigation')[0]) || {};
+    if(nav.type === 'reload'){ const d = JSON.parse(sessionStorage.getItem(KEY) || 'null');
+      if(d && d.m && Date.now() - d.t < 6 * 3600 * 1000){ pendingModule = d.m; window.__wmResume = d; } }
+  }catch(e){}
+  { if(window.__wmResume){ let done = false; const _sm = window.showModule; window.showModule = showModule = function(mod){ const r = _sm.apply(this, arguments); if(!done && window.__wmResume && mod === window.__wmResume.m){ done = true; restoreTabs(window.__wmResume); } return r; }; } }
+
+  let busy = false;
+  window.wmRefresh = async function(){
+    if(busy || !STATE.org) { if(!STATE.org) location.reload(); return; }
+    busy = true; const b = document.getElementById('wm-refresh'); const sv = b && b.querySelector('svg');
+    if(sv){ sv.style.transition = 'transform 1s linear'; sv.style.transform = 'rotate(360deg)'; }
+    const mod = cur() || 'overview', d = { m:mod, doc:STATE._docSubtab || '', adm:STATE._adminSubtab || '' }, sy = window.scrollY, sc = document.querySelector('.main, #content-root');
+    try{
+      pendingModule = mod; STATE._noPopups = true;
+      await selectOrg(STATE.org.id);
+    }catch(e){ console.warn('refresh', e); toast('Refresh did not complete. Try again.', 'error'); }
+    finally{ STATE._noPopups = false; busy = false; if(sv){ sv.style.transition = 'none'; sv.style.transform = ''; } }
+    restoreTabs(d); setTimeout(() => { try{ window.scrollTo({ top:sy, behavior:'instant' }); }catch(e){} }, 1000);
+    toast('Refreshed. You are still on this page.', 'success');
+  };
+})();
+
+/* ---- R84: customers (multiple contacts, sales rep from company list), survey settings ---- */
+(function(){
+  const E = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;' }[c]));
+  const people = () => (STATE.personnel || []).filter(p => p.status === 'active' && p.full_name).sort((a, b) => a.full_name.localeCompare(b.full_name));
+  let rowNo = 0;
+  window.wmCust = {
+    // Company list (personnel), so a rep does not need to be invited to Watchman
+    repOptions(c){
+      const list = people(); if(!list.length) return memberOptions(c && c.sales_rep_id);
+      let sel = c && c.sales_rep_personnel_id; if(!sel && c && c.sales_rep_id){ const m = list.find(p => p.linked_profile_id === c.sales_rep_id); sel = m && m.id; }
+      return list.map(p => `<option value="${p.id}" ${p.id === sel ? 'selected' : ''}>${E(p.full_name)}${p.ref_code ? ' (' + E(p.ref_code) + ')' : ''}</option>`).join('');
+    },
+    repPatch(pid){
+      if(!pid) return { sales_rep_id:null, sales_rep_personnel_id:null };
+      const p = (STATE.personnel || []).find(x => x.id === pid);
+      if(p) return { sales_rep_id:p.linked_profile_id || null, sales_rep_personnel_id:p.id };
+      return { sales_rep_id:pid, sales_rep_personnel_id:null };   // fallback: a Watchman user id
+    },
+    repName(c){
+      if(c.sales_rep_personnel_id){ const p = (STATE.personnel || []).find(x => x.id === c.sales_rep_personnel_id); if(p) return p.full_name; }
+      return c.sales_rep_id ? memberName(c.sales_rep_id) : '—';
+    },
+    addContactRow(){
+      const host = document.getElementById('cf-more-contacts'); if(!host) return; const n = ++rowNo;
+      host.insertAdjacentHTML('beforeend', `<div class="form-grid wm-xc" style="border-top:1px dashed var(--border,#ddd);padding-top:10px;margin-top:8px;">
+        <div class="field"><label>Contact name</label><input data-xc="name"></div><div class="field"><label>Position / designation</label><input data-xc="job_title"></div>
+        <div class="field"><label>Contact email</label><input data-xc="email" type="email"></div><div class="field"><label>Contact phone</label><input data-xc="phone"></div>
+        <div class="field"><button type="button" class="btn-small" onclick="this.closest('.wm-xc').remove()">Remove this contact</button></div></div>`);
+    },
+    collect(){
+      return Array.from(document.querySelectorAll('#cf-more-contacts .wm-xc')).map(r => { const o = {}; r.querySelectorAll('[data-xc]').forEach(i => o[i.dataset.xc] = i.value.trim()); return o; }).filter(o => o.name || o.email || o.phone);
+    }
+  };
+  { const _s = window.submitCustomer;
+    window.submitCustomer = submitCustomer = async function(){
+      const extra = wmCust.collect(), name = ((document.getElementById('cf-name') || {}).value || '').trim(), before = (STATE.customers || []).length;
+      await _s.apply(this, arguments);
+      const host = document.getElementById('cf-more-contacts');
+      if(name && (STATE.customers || []).length > before){
+        if(extra.length){
+          const c = STATE.customers.filter(x => x.name === name).sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)))[0];
+          if(c){
+            const { error } = await STATE.supabase.from('crm_contacts').insert(extra.map(o => ({ organisation_id:STATE.org.id, customer_id:c.id, name:o.name || o.email || 'Contact', job_title:o.job_title || null, email:o.email || null, phone:o.phone || null, is_primary:false, created_by:STATE.user.id })));
+            if(error) toast('Customer added, but the extra contacts were not saved: ' + error.message, 'error'); else toast(extra.length + ' extra contact' + (extra.length > 1 ? 's' : '') + ' added.', 'success');
+          }
+        }
+        if(host) host.innerHTML = '';
+      }
+    };
+  }
+  // Survey settings (Google review link, who is alerted on a rating of 2 or below)
+  { const _t = window.toggleQuestionnairePanel;
+    window.toggleQuestionnairePanel = toggleQuestionnairePanel = function(){
+      const r = _t.apply(this, arguments);
+      const pn = document.getElementById('questionnaire-panel');
+      if(pn && pn.classList.contains('open') && !document.getElementById('wm-surv-set') && STATE.org){
+        const o = STATE.org;
+        pn.insertAdjacentHTML('afterbegin', `<div id="wm-surv-set" style="margin-bottom:14px;padding:12px 14px;border:1px solid var(--border,#ddd);border-radius:10px;">
+          <div style="font-weight:700;margin-bottom:6px;">Survey follow-up settings</div>
+          <div class="form-grid"><div class="field span2"><label>Google review link (shown after a customer submits the survey)</label><input id="ss-google" value="${E(o.google_review_url || '')}" placeholder="https://..."></div>
+          <div class="field"><label>Notify when a survey is rated 2 or below</label><select id="ss-alert"><option value="">Account manager of the customer</option>${memberOptions(o.survey_alert_user_id)}</select></div></div>
+          <div style="font-size:12px;color:var(--text-faint);margin:4px 0 8px;">A rating of 2 or below (overall or on any question) raises a Customer Complaint nonconformance automatically and sends a high priority task to the person above. A rating of 3 or lower asks the customer for a reason.</div>
+          <button class="btn-small" onclick="wmCust.saveSurveySettings()">Save settings</button></div>`);
+      }
+      return r;
+    };
+  }
+  window.wmCust.saveSurveySettings = async function(){
+    const g = (document.getElementById('ss-google') || {}).value || '', a = (document.getElementById('ss-alert') || {}).value || '';
+    if(g.trim() && !/^https?:\/\//i.test(g.trim())){ toast('The Google review link must start with https://', 'error'); return; }
+    const patch = { google_review_url:g.trim() || null, survey_alert_user_id:a || null };
+    const { error } = await STATE.supabase.from('organisations').update(patch).eq('id', STATE.org.id);
+    if(error){ toast('Could not save: ' + error.message, 'error'); return; }
+    Object.assign(STATE.org, patch); toast('Survey settings saved.', 'success');
+  };
 })();
 
 </script>
