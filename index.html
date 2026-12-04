@@ -57716,8 +57716,8 @@ W.asset_watchman.ask = 'Can you show a client how the condition of their equipme
   const arr = x => Array.isArray(x) ? x : [];
   const num = x => { const n = Number(x); return isFinite(n) ? n : 0; };
   const isMgr = () => ['admin','manager'].includes(STATE.myRole) || !!(STATE.profile && STATE.profile.is_platform_staff);
-  const myP = () => arr(STATE.personnel).find(p => p.linked_profile_id === (STATE.user && STATE.user.id)) || null;
-  const pById = id => arr(STATE.personnel).find(p => p.id === id) || null;
+  const myP = () => arr(STATE.personnel).find(p => p.linked_profile_id === (STATE.user && STATE.user.id)) || (window.__SM && window.__SM.me) || null;
+  const pById = id => arr(STATE.personnel).find(p => p.id === id) || (window.__SM && window.__SM.me && window.__SM.me.id === id ? window.__SM.me : null);
   const pName = id => { const p = pById(id); return p ? p.full_name : 'Unassigned'; };
   const off = () => !(STATE.org && STATE.org._salesOn);
   const T = () => todayISO();
@@ -57743,7 +57743,7 @@ W.asset_watchman.ask = 'Can you show a client how the condition of their equipme
   const REASONS = ['Customer cancelled','Customer site breakdown or closed','Customer not available','Travel or time ran out','Rep on leave or sick','Reprioritised to a bigger account','Other'];
   const SLOTS = [['08:00','09:00'],['09:30','10:30'],['11:00','12:00'],['13:00','14:00'],['15:00','16:00'],['16:00','17:00']];
   const TABLES = { products:'sm_products', accounts:'sm_accounts', calls:'sm_calls', plans:'sm_call_plans', opps:'sm_opportunities', budgets:'sm_budgets', actuals:'sm_actuals', reviews:'sm_reviews', requests:'sm_requests' };
-  const S = window.__SM = { loaded:false, broken:null, tab:'dash', rep:'all', period:mStart(todayISO()), week:monday(todayISO()), cfgRow:null, requests:[], reqOk:false, setRep:null, notes:{}, products:[], accounts:[], plans:[], calls:[], opps:[], budgets:[], actuals:[], reviews:[] };
+  const S = window.__SM = { loaded:false, broken:null, tab:'dash', rep:'all', period:mStart(todayISO()), week:monday(todayISO()), cfgRow:null, me:null, requests:[], reqOk:false, setRep:null, notes:{}, products:[], accounts:[], plans:[], calls:[], opps:[], budgets:[], actuals:[], reviews:[] };
 
   const cfg = () => { const c = (S.cfgRow && S.cfgRow.config) || {}; return Object.assign({}, DEF, c, { freq:Object.assign({}, DEF.freq, c.freq), tierShare:Object.assign({}, DEF.tierShare, c.tierShare), weights:Object.assign({}, DEF.weights, c.weights), rep:c.rep || {} }); };
   const tg = rep => { const c = cfg(), o = (c.rep || {})[rep] || {}; return Object.assign({}, c, o, { freq:Object.assign({}, c.freq, o.freq), weights:Object.assign({}, c.weights, o.weights) }); };
@@ -57765,6 +57765,7 @@ W.asset_watchman.ask = 'Can you show a client how the condition of their equipme
       let cfgRow = null;
       if(isMgr()){ const st = await get('sm_settings'); cfgRow = st[0] || null; }
       else { let ok = false; try{ const r = await STATE.supabase.rpc('sm_my_config', { p_org:o }); if(!r.error && r.data){ cfgRow = { organisation_id:o, config:r.data }; ok = true; } }catch(e){} if(!ok){ const st = await get('sm_settings'); cfgRow = st[0] || null; } }
+      if(!isMgr()){ S.me = null; try{ const r = await STATE.supabase.rpc('sm_my_people'); if(!r.error && arr(r.data).length) S.me = { id:r.data[0].id, full_name:r.data[0].full_name, linked_profile_id:STATE.user && STATE.user.id }; }catch(e){} }
       S.cfgRow = cfgRow; keys.forEach((k, i) => { S[k] = rest[i]; }); S.loaded = true;
     }catch(e){ S.broken = (e && e.message) || 'unknown'; S.loaded = false; }
     try{ S.requests = await get('sm_requests'); S.reqOk = true; }catch(e){ S.requests = []; S.reqOk = false; }
