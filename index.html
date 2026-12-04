@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<meta name="wm-release" content="R88 2026-12-03"><meta charset="UTF-8">
+<meta name="wm-release" content="R89 2026-12-04"><meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>QaSHE Watchman</title>
 <link rel="manifest" href="manifest.json">
@@ -57188,6 +57188,7 @@ W.asset_watchman.ask = 'Can you show a client how the condition of their equipme
     ['R69','2026-11-27','My / My department / Everyone bar and All clear notice','One highly visible My / My department / Everyone bar and a green All clear (or open-items) notice across incidents, information security incidents, audits, inspections, checklists, risks, objectives, training, appraisals, assets, permits, RAGA and others.',['all'],LIVE],
     ['R70','2026-11-27','Internal and External Training, training sessions and attendance certificates','Training is split into Internal and External. Internal training carries material (file, link or Module Training Presentation), is assigned to many people, opens on its own page with start time, finish time and a comment confirming understanding, and issues an attendance certificate. External training holds the provider proof and a company certificate. The Show bar sits first and overview tiles and navigation sit behind an arrow. Button names corrected.',['training'],LIVE]
     ['R71','2026-11-27','Sales Management for Mechanical Rotating Solutions','New bespoke module: weekly call plans, A/B/C customer coverage, pipeline, budgets against results by product line, a weighted scorecard dashboard, Friday reports and an accountability log. Off by default; needs the R71 SQL.',['sales'],LIVE],
+    ['R89','2026-12-04','Sales Management: private, admin-only Settings, per-representative targets and Month Report','Representatives now see only their own sales data (enforced in the database). Settings can be opened only by named administrators. Targets, visit frequencies and scorecard weights can be set per representative, who sees them read only under My Targets and can send an amendment request. New Month Report pack with trends, analysis and sign-off. Needs the R89 SQL.',['sales'],LIVE],
     ['R72','2026-11-27','Interactive training video player','Internal training videos now play in a player with chapters, speed control and watched-percentage tracking; completion unlocks after the video has been watched and the percentage is recorded with the comment.',['training'],LIVE],
     ['R73','2026-11-27','Release a document with a recorded justification','The platform developer, or an administrator the developer has authorised, can release any new document (including job descriptions and KPI and appraisal documents) without the standard review and approval. They are recorded as the reviewer and the approver, the reason is kept permanently, and a bypass register shows every such release to an auditor.',['documents','personnel'],LIVE],
     ['R74','2026-11-28','Open straight from the email','Links in document, task and reminder emails now open the item itself. Reviewers and approvers get a Document Review page with every section, a comment or recommended change box under each, and Submit (the other parties are emailed your recommendations). Tasks open on a page where you set the status, add a progress note and comment. Reminder digests link to each item.',['documents','tasks'],LIVE],
@@ -57741,11 +57742,13 @@ W.asset_watchman.ask = 'Can you show a client how the condition of their equipme
   const KINDS = [['visit','Customer visit'],['prospect','Prospect visit'],['phone','Phone call'],['quote','Quotation work'],['admin','Admin, CRM and planning']];
   const REASONS = ['Customer cancelled','Customer site breakdown or closed','Customer not available','Travel or time ran out','Rep on leave or sick','Reprioritised to a bigger account','Other'];
   const SLOTS = [['08:00','09:00'],['09:30','10:30'],['11:00','12:00'],['13:00','14:00'],['15:00','16:00'],['16:00','17:00']];
-  const TABLES = { products:'sm_products', accounts:'sm_accounts', calls:'sm_calls', plans:'sm_call_plans', opps:'sm_opportunities', budgets:'sm_budgets', actuals:'sm_actuals', reviews:'sm_reviews' };
-  const S = window.__SM = { loaded:false, broken:null, tab:'dash', rep:'all', period:mStart(todayISO()), week:monday(todayISO()), cfgRow:null, products:[], accounts:[], plans:[], calls:[], opps:[], budgets:[], actuals:[], reviews:[] };
+  const TABLES = { products:'sm_products', accounts:'sm_accounts', calls:'sm_calls', plans:'sm_call_plans', opps:'sm_opportunities', budgets:'sm_budgets', actuals:'sm_actuals', reviews:'sm_reviews', requests:'sm_requests' };
+  const S = window.__SM = { loaded:false, broken:null, tab:'dash', rep:'all', period:mStart(todayISO()), week:monday(todayISO()), cfgRow:null, requests:[], reqOk:false, setRep:null, notes:{}, products:[], accounts:[], plans:[], calls:[], opps:[], budgets:[], actuals:[], reviews:[] };
 
   const cfg = () => { const c = (S.cfgRow && S.cfgRow.config) || {}; return Object.assign({}, DEF, c, { freq:Object.assign({}, DEF.freq, c.freq), tierShare:Object.assign({}, DEF.tierShare, c.tierShare), weights:Object.assign({}, DEF.weights, c.weights), rep:c.rep || {} }); };
-  const tg = rep => Object.assign({}, cfg(), (cfg().rep || {})[rep] || {});
+  const tg = rep => { const c = cfg(), o = (c.rep || {})[rep] || {}; return Object.assign({}, c, o, { freq:Object.assign({}, c.freq, o.freq), weights:Object.assign({}, c.weights, o.weights) }); };
+  const cfgNamed = () => arr(((S.cfgRow && S.cfgRow.config) || {}).settingsAdmins);
+  const canSet = () => { if(STATE.profile && STATE.profile.is_platform_staff) return true; if(STATE.myRole !== 'admin') return false; const n = cfgNamed(), me = myP(); return !n.length || !!(me && n.includes(me.id)); };
   const reps = () => { const ids = arr(cfg().reps).filter(id => pById(id)); return ids; };
   const scopeReps = () => !isMgr() ? (myP() ? [myP().id] : []) : (S.rep === 'all' ? reps() : [S.rep]);
   const oneRep = () => { const r = scopeReps(); return r.length === 1 ? r[0] : null; };
@@ -57757,9 +57760,14 @@ W.asset_watchman.ask = 'Can you show a client how the condition of their equipme
     const o = STATE.org.id; S.broken = null;
     const get = async t => { const r = await STATE.supabase.from(t).select('*').eq('organisation_id', o); if(r.error) throw r.error; return arr(r.data); };
     try{
-      const [st, ...rest] = await Promise.all(['sm_settings', ...Object.values(TABLES)].map(get));
-      S.cfgRow = st[0] || null; Object.keys(TABLES).forEach((k, i) => { S[k] = rest[i]; }); S.loaded = true;
+      const keys = Object.keys(TABLES).filter(k => k !== 'requests');
+      const rest = await Promise.all(keys.map(k => get(TABLES[k])));
+      let cfgRow = null;
+      if(isMgr()){ const st = await get('sm_settings'); cfgRow = st[0] || null; }
+      else { let ok = false; try{ const r = await STATE.supabase.rpc('sm_my_config', { p_org:o }); if(!r.error && r.data){ cfgRow = { organisation_id:o, config:r.data }; ok = true; } }catch(e){} if(!ok){ const st = await get('sm_settings'); cfgRow = st[0] || null; } }
+      S.cfgRow = cfgRow; keys.forEach((k, i) => { S[k] = rest[i]; }); S.loaded = true;
     }catch(e){ S.broken = (e && e.message) || 'unknown'; S.loaded = false; }
+    try{ S.requests = await get('sm_requests'); S.reqOk = true; }catch(e){ S.requests = []; S.reqOk = false; }
   }
   async function save(key, row){
     const t = TABLES[key]; const rec = Object.assign({}, row); let r;
@@ -57798,7 +57806,7 @@ W.asset_watchman.ask = 'Can you show a client how the condition of their equipme
     const plannedSoFar = calls.filter(x => x.planned && x.day <= today), plannedDone = plannedSoFar.filter(x => x.status === 'done').length;
     const accts = S.accounts.filter(a => R.has(a.rep_id));
     let aReq = 0, aDone = 0; const daysEl = upto >= period ? Math.max(1, Math.round((new Date(upto) - new Date(period)) / 864e5) + 1) : 0;
-    accts.filter(a => a.tier === 'A' && a.status === 'active').forEach(a => { const req = Math.max(1, Math.floor(daysEl / (c.freq.A || 7))); const n = S.calls.filter(x => x.account_id === a.id && x.status === 'done' && ['visit','prospect'].includes(x.kind) && inP(x.day)).length; aReq += req; aDone += Math.min(n, req); });
+    accts.filter(a => a.tier === 'A' && a.status === 'active').forEach(a => { const req = Math.max(1, Math.floor(daysEl / (tg(a.rep_id).freq.A || 7))); const n = S.calls.filter(x => x.account_id === a.id && x.status === 'done' && ['visit','prospect'].includes(x.kind) && inP(x.day)).length; aReq += req; aDone += Math.min(n, req); });
     const prospects = accts.filter(a => a.status === 'prospect' && inP(a.added_date)).length + accts.filter(a => a.status !== 'prospect' && a.opened_date && inP(a.added_date) && inP(a.opened_date)).length;
     const prospectsT = repIds.reduce((s, r) => s + tg(r).prospectsMonth, 0);
     const pVisits = calls.filter(x => x.status === 'done' && x.kind === 'prospect').length, pVisitsT = repIds.reduce((s, r) => s + tg(r).prospectVisitsMonth, 0);
@@ -57822,7 +57830,7 @@ W.asset_watchman.ask = 'Can you show a client how the condition of their equipme
     M.comp = { sales:cp(rat(act, bud)), gp:act > 0 ? cp(rat(gpA, gpT)) : null,
       coverage:mn(cp(rat(visits, visitsT)), aReq ? aDone / aReq : null), nbd:mn(cp(rat(prospects, prospectsT)), cp(rat(pVisits, pVisitsT)), cp(rat(newAcc, newAccT))),
       mix, crm:mn(plansReq ? plansOK / plansReq : null, crmReq ? crmOK / crmReq : null) };
-    const w = c.weights; let ws = 0, tot = 0; Object.keys(M.comp).forEach(k => { if(M.comp[k] != null){ ws += w[k]; tot += w[k] * M.comp[k]; } });
+    const w = repIds.length === 1 ? tg(repIds[0]).weights : c.weights; let ws = 0, tot = 0; Object.keys(M.comp).forEach(k => { if(M.comp[k] != null){ ws += w[k]; tot += w[k] * M.comp[k]; } });
     M.score = ws ? tot / ws : null; M.prod = prodRows; M.act = act; M.bud = bud; M.gpA = gpA; M.gpT = gpT; M.plannedDone = plannedDone; M.plannedN = plannedSoFar.length; M.wonN = wonN; M.newBizVal = newBizVal;
     return M;
   }
@@ -57855,11 +57863,12 @@ W.asset_watchman.ask = 'Can you show a client how the condition of their equipme
     if(!S.loaded){ r.innerHTML = '<p style="color:#777;">Loading sales data…</p>'; return; }
     const me = myP(), mgr = isMgr();
     if(!mgr && !(me && reps().includes(me.id))){ r.innerHTML = '<div class="sm-card"><h3>You are not set up as a sales representative</h3><p style="font-size:13px;">Ask your sales manager to add you under Sales Management, Settings. You will then see your own week, accounts, pipeline and scorecard.</p></div>'; return; }
-    const tabs = [['dash','Dashboard'],['week','My Week'],['acc','Accounts'],['pipe','Pipeline'],['bud','Budgets and Results'],['rep','Weekly Report'],['acct','Accountability']].concat(mgr ? [['set','Settings']] : []);
+    if(S.tab === 'set' && !canSet()) S.tab = 'dash'; if(S.tab === 'mine' && mgr) S.tab = 'dash';
+    const tabs = [['dash','Dashboard'],['week','My Week'],['acc','Accounts'],['pipe','Pipeline'],['bud','Budgets and Results'],['rep','Weekly Report'],['mrep','Month Report'],['acct','Accountability']].concat(!mgr ? [['mine','My Targets']] : []).concat(canSet() ? [['set', 'Settings' + (reqLate() ? ' (' + reqLate() + ')' : '')]] : []);
     const repOpts = mgr ? `<label style="font-size:12px;font-weight:700;color:#1F3F73;text-transform:uppercase;">Representative</label><select onchange="smSet('rep',this.value)" style="padding:7px 12px;border:2px solid #2E5AA8;border-radius:999px;font-weight:700;background:#EAF1FB;color:#1F3F73;"><option value="all" ${S.rep === 'all' ? 'selected' : ''}>All representatives</option>${reps().map(id => `<option value="${id}" ${S.rep === id ? 'selected' : ''}>${E(pName(id))}</option>`).join('')}</select>` : `<b style="color:#1F3F73;">${E(wmFirstName() || (me && me.full_name) || '')}</b>`;
-    const per = ['dash','bud','acct'].includes(S.tab) ? `<button class="btn-small" onclick="smMonth(-1)">&larr;</button><b style="min-width:130px;text-align:center;">${E(mLabel(S.period))}</b><button class="btn-small" onclick="smMonth(1)">&rarr;</button>` : '';
+    const per = ['dash','bud','acct','mrep'].includes(S.tab) ? `<button class="btn-small" onclick="smMonth(-1)">&larr;</button><b style="min-width:130px;text-align:center;">${E(mLabel(S.period))}</b><button class="btn-small" onclick="smMonth(1)">&rarr;</button>` : '';
     r.innerHTML = `<div class="sm-bar">${repOpts}<span style="flex:1"></span>${per}</div><div class="sm-tabs">${tabs.map(([k, l]) => `<button class="sm-tab ${S.tab === k ? 'on' : ''}" onclick="smSet('tab','${k}')">${l}</button>`).join('')}</div><div id="sm-body"></div>`;
-    const b = document.getElementById('sm-body'); const f = { dash:vDash, week:vWeek, acc:vAcc, pipe:vPipe, bud:vBud, rep:vRep, acct:vAcct, set:vSet }[S.tab] || vDash; b.innerHTML = f();
+    const b = document.getElementById('sm-body'); const f = { dash:vDash, week:vWeek, acc:vAcc, pipe:vPipe, bud:vBud, rep:vRep, mrep:vMonth, acct:vAcct, mine:vMine, set:vSet }[S.tab] || vDash; b.innerHTML = f();
   }
   window.smSet = (k, v) => { S[k] = v; shell(); };
   window.smMonth = n => { S.period = addMonths(S.period, n); shell(); };
@@ -57946,7 +57955,7 @@ W.asset_watchman.ask = 'Can you show a client how the condition of their equipme
     const rep = oneRep(), c = tg(rep), today = T(); const plan = await ensurePlan(rep, S.week); if(!plan) return;
     const days = [0, 1, 2, 3, 4].map(i => addDays(S.week, i)), have = new Set(S.calls.filter(x => x.rep_id === rep && x.day >= days[0] && x.day <= days[4]).map(x => x.account_id).filter(Boolean));
     const ref = S.week > today ? S.week : today;
-    const due = S.accounts.filter(a => a.rep_id === rep && ['active','dormant','prospect'].includes(a.status) && !have.has(a.id)).map(a => { const lv = lastVisit(a.id), ds = lv ? Math.round((new Date(ref) - new Date(lv)) / 864e5) : 9999, f = c.freq[a.tier] || c.freq.C; return { a, score:ds / f }; }).filter(x => x.score >= 0.15).sort((x, y) => (y.score >= 0.7) - (x.score >= 0.7) || 'ABCP'.indexOf(x.a.tier) - 'ABCP'.indexOf(y.a.tier) || y.score - x.score);
+    const due = S.accounts.filter(a => a.rep_id === rep && ['active','dormant','prospect'].includes(a.status) && !have.has(a.id)).map(a => { const lv = lastVisit(a.id), ds = lv ? Math.round((new Date(ref) - new Date(lv)) / 864e5) : 9999, f = tg(a.rep_id).freq[a.tier] || tg(a.rep_id).freq.C; return { a, score:ds / f }; }).filter(x => x.score >= 0.15).sort((x, y) => (y.score >= 0.7) - (x.score >= 0.7) || 'ABCP'.indexOf(x.a.tier) - 'ABCP'.indexOf(y.a.tier) || y.score - x.score);
     const cap = Math.ceil(c.visitsWeek / 5); let made = 0;
     const slotUse = {}; S.calls.filter(x => x.rep_id === rep && x.day >= days[0] && x.day <= days[4]).forEach(x => { slotUse[x.day] = (slotUse[x.day] || 0) + 1; });
     for(const x of due){ if(made >= c.visitsWeek) break; const d = days.find(d => (slotUse[d] || 0) < Math.min(cap, SLOTS.length)); if(!d) break; const s = SLOTS[slotUse[d] || 0];
@@ -57955,7 +57964,7 @@ W.asset_watchman.ask = 'Can you show a client how the condition of their equipme
   };
 
   /* ---------- accounts ---------- */
-  function accStatus(a){ const c = cfg(), lv = lastVisit(a.id), f = c.freq[a.tier] || c.freq.C, ds = lv ? Math.round((new Date(T()) - new Date(lv)) / 864e5) : null; const r = ds == null ? 9 : ds / f; return { lv, ds, f, r, label:r >= 1 ? 'Overdue' : r >= 0.7 ? 'Due' : 'OK', col:r >= 1 ? '#D50000' : r >= 0.7 ? '#EF6C00' : '#1B8E3E' }; }
+  function accStatus(a){ const c = tg(a.rep_id), lv = lastVisit(a.id), f = c.freq[a.tier] || c.freq.C, ds = lv ? Math.round((new Date(T()) - new Date(lv)) / 864e5) : null; const r = ds == null ? 9 : ds / f; return { lv, ds, f, r, label:r >= 1 ? 'Overdue' : r >= 0.7 ? 'Due' : 'OK', col:r >= 1 ? '#D50000' : r >= 0.7 ? '#EF6C00' : '#1B8E3E' }; }
   function vAcc(){
     const rs = scopeReps(); const list = S.accounts.filter(a => rs.includes(a.rep_id) || (isMgr() && S.rep === 'all' && !a.rep_id)).sort((a, b) => 'ABCP'.indexOf(a.tier) - 'ABCP'.indexOf(b.tier) || num(b.monthly_value) - num(a.monthly_value));
     const total = list.reduce((s, a) => s + num(a.monthly_value), 0), c = cfg();
@@ -58142,6 +58151,7 @@ W.asset_watchman.ask = 'Can you show a client how the condition of their equipme
         <div class="sm-bar" style="margin-top:10px;"><input id="sm-pn" placeholder="New product line" style="padding:7px 10px;border:1px solid #CCC;border-radius:6px;"><input id="sm-ps" placeholder="Principal (optional)" style="padding:7px 10px;border:1px solid #CCC;border-radius:6px;"><button class="btn-small" onclick="smProdAdd()">Add</button><button class="btn-small" onclick="smProdMrs()">Load the 7 MRS product lines</button></div></div>`;
   }
   window.smCfgSave = async () => {
+    if(!canSet()) return;
     const c = JSON.parse(JSON.stringify((S.cfgRow && S.cfgRow.config) || {})); c.reps = [...document.querySelectorAll('.sm-rp:checked')].map(e => e.value); c.freq = c.freq || {}; c.tierShare = c.tierShare || {}; c.weights = c.weights || {};
     document.querySelectorAll('.sm-s').forEach(e => { const k = e.dataset.k, v = num(e.value); if(k.startsWith('f.')) c.freq[k.slice(2)] = v; else if(k.startsWith('t.')) c.tierShare[k.slice(2)] = v; else if(k.startsWith('w.')) c.weights[k.slice(2)] = v; else c[k] = v; });
     const w = Object.values(c.weights).reduce((a, b) => a + num(b), 0); if(Math.abs(w - 100) > 0.5 && !confirm('The weights total ' + w + ', not 100. Save anyway? The scorecard is scaled to the weights used.')) return;
@@ -58150,6 +58160,165 @@ W.asset_watchman.ask = 'Can you show a client how the condition of their equipme
   window.smProdAdd = async () => { const n = document.getElementById('sm-pn').value.trim(); if(!n) return; if(await save('products', { name:n, supplier:document.getElementById('sm-ps').value.trim() || null, sort_order:S.products.length, active:true })) shell(); };
   window.smProdToggle = async id => { const p = S.products.find(x => x.id === id); if(await save('products', { id, active:p.active === false })) shell(); };
   window.smProdMrs = async () => { const have = new Set(S.products.map(p => p.name)); let i = S.products.length; for(const [n, s] of MRS_LINES){ if(!have.has(n)) await save('products', { name:n, supplier:s, sort_order:i++, active:true }); } toast('MRS product lines loaded.', 'success'); shell(); };
+
+  /* ---------- R89: admin-only Settings, per-representative settings, amendment requests, month report pack ---------- */
+  const SETKEYS = [['visitsWeek','Customer visits a week'],['prospectVisitsWeek','Prospect visits a week'],['quotesWeek','Quotations a week'],['oppsWeek','New opportunities a week'],['prospectsMonth','New prospects a month'],['prospectVisitsMonth','Prospect visits a month'],['newAccountsMonth','New accounts a month'],['gpTarget','Gross profit target (%)']];
+  const FREQK = [['A','A accounts: visit every (days)'],['B','B accounts: every (days)'],['C','C accounts: every (days)'],['P','Prospects: every (days)']];
+  const WK = [['sales','Sales against budget'],['gp','Gross profit'],['coverage','Customer coverage'],['nbd','New business'],['mix','Product mix'],['crm','Plans, CRM and reporting']];
+  const COMPL = { sales:'Sales against budget', gp:'Gross profit', coverage:'Customer coverage', nbd:'New business', mix:'Product mix', crm:'Plans, CRM and reporting' };
+  const REQSUB = ['Targets (visits, quotes, prospects)','Visit frequencies','Scorecard weights','Budget','Accounts or tiers','Other'];
+  const stWord = r => r == null ? 'No data' : r >= 0.9 ? 'On track' : r >= 0.7 ? 'Watch' : 'Off track';
+  const stTxt = r => `<b style="color:${stCol(r)}">${P(r)}</b> ${stWord(r)}`;
+  const shortM = p => new Date(p + 'T00:00:00Z').toLocaleDateString('en-GB', { month:'short', timeZone:'UTC' });
+  const reqLate = () => S.requests.filter(r => r.status === 'open').length;
+
+  function vReqBox(){
+    if(!S.reqOk) return '<div class="sm-card"><h3>Amendment requests</h3><p style="font-size:12.5px;color:#B21616;margin:0;">Run <b>qashe-watchman-schema-r89-sales-privacy-reports.sql</b> to switch on amendment requests and representative privacy.</p></div>';
+    const o = S.requests.filter(r => r.status === 'open').sort((a, b) => String(a.created_at).localeCompare(String(b.created_at)));
+    const d = S.requests.filter(r => r.status !== 'open').sort((a, b) => String(b.resolved_at || '').localeCompare(String(a.resolved_at || ''))).slice(0, 6);
+    return `<div class="sm-card"><h3>Amendment requests from representatives${o.length ? ' (' + o.length + ' open)' : ''}</h3>${o.length ? o.map(r => `<div style="border:1px solid #E4E8EF;border-radius:10px;padding:10px;margin-bottom:8px;"><div style="font-size:12px;color:#7A8499;">${E(pName(r.rep_id))} · ${r.created_at ? E(new Date(r.created_at).toLocaleDateString('en-GB')) : ''} · <b>${E(r.subject || '')}</b></div><div style="margin:6px 0;font-size:13px;">${E(r.message || '').replace(/\n/g, '<br>')}</div><div class="sm-bar" style="margin:0;"><input id="sm-rq-${r.id}" placeholder="Response or decision (optional)" style="flex:1;min-width:200px;padding:7px 10px;border:1px solid #CCC;border-radius:6px;"><button class="btn-small" onclick="smReqDone('${r.id}','done')">Mark done</button><button class="btn-small" onclick="smReqDone('${r.id}','declined')">Decline</button></div></div>`).join('') : '<p style="font-size:13px;color:#777;margin:0;">No open requests.</p>'}${d.length ? `<table style="margin-top:10px;"><tr><th>Representative</th><th>Request</th><th>Outcome</th><th>Response</th></tr>${d.map(r => `<tr><td>${E(pName(r.rep_id))}</td><td>${E(r.subject || '')}</td><td>${E(r.status)}</td><td>${E(r.response || '')}</td></tr>`).join('')}</table>` : ''}</div>`;
+  }
+  window.smReqDone = async (id, st) => {
+    if(!canSet()) return; const el = document.getElementById('sm-rq-' + id);
+    if(await save('requests', { id, status:st, response:el && el.value.trim() || null, resolved_by:STATE.user.id, resolved_at:new Date().toISOString() })){ toast(st === 'done' ? 'Request marked done.' : 'Request declined.', 'success'); shell(); }
+  };
+  function vPerRep(){
+    const ids = reps(); if(!ids.length) return '';
+    if(!ids.includes(S.setRep)) S.setRep = ids[0];
+    const c = cfg(), r = S.setRep, o = (c.rep || {})[r] || {};
+    const f = (k, l, shared, val) => `<div class="field"><label>${l}</label><input type="number" step="any" class="sm-pr" data-k="${k}" value="${val == null ? '' : val}" placeholder="${shared}"></div>`;
+    const n = Object.keys(o).length;
+    return `<div class="sm-card"><h3>Settings for one representative</h3><p style="font-size:12.5px;color:#7A8499;margin:0 0 8px;">Choose a representative and enter only the values that are different for that person. An empty box means the shared setting above applies (it shows faintly in the box). Each representative can see their own settings, read only, under My Targets.</p>
+      <div class="sm-bar"><label style="font-size:12px;font-weight:700;color:#1F3F73;text-transform:uppercase;">Representative</label><select onchange="smSet('setRep',this.value)" style="padding:7px 12px;border:2px solid #2E5AA8;border-radius:999px;font-weight:700;background:#EAF1FB;color:#1F3F73;">${ids.map(id => `<option value="${id}" ${id === r ? 'selected' : ''}>${E(pName(id))}</option>`).join('')}</select><span style="font-size:12px;color:#7A8499;">${n ? 'Individual settings in use' : 'Using the shared settings'}</span></div>
+      <div class="form-grid">${SETKEYS.map(([k, l]) => f(k, l, c[k], o[k])).join('')}</div>
+      <h4 style="margin:12px 0 6px;font-size:13px;">Visit frequency</h4><div class="form-grid">${FREQK.map(([k, l]) => f('f.' + k, l, c.freq[k], (o.freq || {})[k])).join('')}</div>
+      <h4 style="margin:12px 0 6px;font-size:13px;">Scorecard weights (the effective weights should total 100)</h4><div class="form-grid">${WK.map(([k, l]) => f('w.' + k, l, c.weights[k], (o.weights || {})[k])).join('')}</div>
+      <div class="sm-bar" style="margin-top:10px;"><button class="btn-primary" onclick="smPrSave()">Save settings for ${E(pName(r))}</button><button class="btn-small" onclick="smPrClear()">Clear and use shared settings</button></div></div>`;
+  }
+  window.smPrSave = async () => {
+    if(!canSet()) return; const r = S.setRep, c = JSON.parse(JSON.stringify((S.cfgRow && S.cfgRow.config) || {})); c.rep = c.rep || {}; const o = {};
+    document.querySelectorAll('.sm-pr').forEach(e => { if(e.value === '') return; const k = e.dataset.k, v = num(e.value); if(k.startsWith('f.')){ o.freq = o.freq || {}; o.freq[k.slice(2)] = v; } else if(k.startsWith('w.')){ o.weights = o.weights || {}; o.weights[k.slice(2)] = v; } else o[k] = v; });
+    const eff = Object.assign({}, cfg().weights, o.weights || {}), w = Object.values(eff).reduce((a, b) => a + num(b), 0);
+    if(Math.abs(w - 100) > 0.5 && !confirm('The effective weights for ' + pName(r) + ' total ' + w + ', not 100. Save anyway? The scorecard is scaled to the weights used.')) return;
+    if(Object.keys(o).length) c.rep[r] = o; else delete c.rep[r];
+    if(await saveCfg(c)){ toast('Settings saved for ' + pName(r) + '.', 'success'); shell(); }
+  };
+  window.smPrClear = async () => {
+    if(!canSet() || !confirm('Remove the individual settings for ' + pName(S.setRep) + '? The shared settings will apply.')) return;
+    const c = JSON.parse(JSON.stringify((S.cfgRow && S.cfgRow.config) || {})); c.rep = c.rep || {}; delete c.rep[S.setRep];
+    if(await saveCfg(c)){ toast('Individual settings removed.', 'success'); shell(); }
+  };
+  function vAdmins(){
+    const named = cfgNamed(), people = arr(STATE.personnel).filter(p => p.status !== 'inactive' && p.status !== 'terminated').sort((a, b) => String(a.full_name).localeCompare(String(b.full_name)));
+    return `<div class="sm-card"><h3>Who can open Settings</h3><p style="font-size:12.5px;color:#7A8499;margin:0 0 8px;">Tick the people who may open Sales Management Settings. They must also hold the Administrator role. If nobody is ticked, every Administrator can. QaSHE platform support can always open it. Managers and representatives never can.</p>
+      <div style="display:flex;flex-wrap:wrap;gap:6px 18px;">${people.map(p => `<label style="font-size:13px;"><input type="checkbox" class="sm-sa" value="${p.id}" ${named.includes(p.id) ? 'checked' : ''}> ${E(p.full_name)}</label>`).join('')}</div><div class="sm-bar" style="margin-top:8px;"><button class="btn-primary" onclick="smSaSave()">Save</button></div></div>`;
+  }
+  window.smSaSave = async () => {
+    if(!canSet()) return; const ids = [...document.querySelectorAll('.sm-sa:checked')].map(e => e.value), me = myP(), plat = !!(STATE.profile && STATE.profile.is_platform_staff);
+    if(!plat && ids.length && !(me && ids.includes(me.id)) && !confirm('You have not ticked yourself. You will lose access to Settings. Continue?')) return;
+    const c = JSON.parse(JSON.stringify((S.cfgRow && S.cfgRow.config) || {})); c.settingsAdmins = ids;
+    if(await saveCfg(c)){ toast('Saved.', 'success'); shell(); }
+  };
+  const vSetBase = vSet;
+  vSet = function(){ if(!canSet()) return '<div class="sm-card">Settings can be opened only by the named administrators.</div>'; return vReqBox() + vSetBase() + vPerRep() + vAdmins(); };
+
+  /* representative: read-only view of own settings, and amendment requests */
+  function vMine(){
+    const me = myP(); if(!me) return '';
+    const t = tg(me.id), o = (cfg().rep || {})[me.id] || {}, own = k => o[k] != null ? 'Individual' : 'Shared';
+    const rows = SETKEYS.map(([k, l]) => [l, t[k], own(k)]).concat(FREQK.map(([k, l]) => [l, t.freq[k], (o.freq || {})[k] != null ? 'Individual' : 'Shared'])).concat(WK.map(([k, l]) => ['Scorecard weight: ' + l, t.weights[k], (o.weights || {})[k] != null ? 'Individual' : 'Shared']));
+    const mine = S.requests.filter(r => r.rep_id === me.id).sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)));
+    const form = S.reqOk ? `<div class="sm-card"><h3>Ask for a change</h3><p style="font-size:12.5px;color:#7A8499;margin:0 0 8px;">Your targets are set by the administrators. If something needs to change, describe it and why. They will respond here.</p><div class="form-grid"><div class="field"><label>About</label><select id="sm-rq-sub">${REQSUB.map(s => `<option>${E(s)}</option>`).join('')}</select></div></div><div class="field"><label>What should change, and why</label><textarea id="sm-rq-msg" style="width:100%;min-height:70px;"></textarea></div><div class="sm-bar" style="margin-top:8px;"><button class="btn-primary" onclick="smReqSend()">Send request</button></div></div>` : '';
+    return `<div class="sm-card"><h3>My targets and settings</h3><p style="font-size:12.5px;color:#7A8499;margin:0 0 8px;">These are the settings your scorecard is measured against. You can read them but not change them.</p><table><tr><th>Setting</th><th>Value</th><th>Basis</th></tr>${rows.map(r => `<tr><td>${E(r[0])}</td><td><b>${E(String(r[1]))}</b></td><td>${r[2]}</td></tr>`).join('')}</table></div>${form}
+      <div class="sm-card"><h3>My requests</h3>${mine.length ? `<table><tr><th>Date</th><th>About</th><th>Request</th><th>Status</th><th>Response</th></tr>${mine.map(r => `<tr><td>${r.created_at ? E(new Date(r.created_at).toLocaleDateString('en-GB')) : ''}</td><td>${E(r.subject || '')}</td><td>${E(r.message || '')}</td><td>${E(r.status)}</td><td>${E(r.response || '')}</td></tr>`).join('')}</table>` : '<p style="font-size:13px;color:#777;margin:0;">No requests yet.</p>'}</div>`;
+  }
+  window.smReqSend = async () => {
+    const me = myP(); if(!me) return; const msg = document.getElementById('sm-rq-msg').value.trim(); if(!msg){ toast('Describe the change you are asking for.', 'error'); return; }
+    const row = await save('requests', { rep_id:me.id, subject:document.getElementById('sm-rq-sub').value, message:msg, status:'open' }); if(!row) return;
+    try{ for(const id of cfgNamed()){ await STATE.supabase.from('tasks').insert({ organisation_id:STATE.org.id, title:('Sales Management: amendment request from ' + me.full_name).slice(0, 120), description:row.subject + ': ' + msg, assignee_id:id, priority:'medium', due_date:addDays(T(), 3), created_by:STATE.user.id }); } }catch(e){}
+    toast('Your request has been sent to the administrators.', 'success'); shell();
+  };
+
+  /* month report pack */
+  function ytd(rs, p){ let b = 0, a = 0; for(let m = p.slice(0, 4) + '-01-01'; m <= p; m = addMonths(m, 1)) rs.forEach(r => { b += fin(S.budgets, r, m, 'sales_budget'); a += fin(S.actuals, r, m, 'sales_actual'); }); return { b, a }; }
+  function monthChart(rs, p){
+    const pts = []; for(let i = 5; i >= 0; i--){ const m = addMonths(p, -i), M = metrics(rs, m); pts.push({ m, s:M.score, k:M.kpis[0].ratio }); }
+    const W = 540, H = 190, L = 34, B = 24, T0 = 14, ch = H - B - T0, bw = 38, gap = (W - L - 6 * bw) / 6, y = v => T0 + ch * (1 - Math.min(1.2, v) / 1.2);
+    let s = `<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" style="width:${W}px;height:${H}px;max-width:100%;font-family:Arial,Helvetica,sans-serif;stroke:none;stroke-width:0;">`;
+    [[0.7, '70%'], [0.9, '90%'], [1, '100%']].forEach(([g, l]) => { s += `<line x1="${L}" x2="${W}" y1="${y(g)}" y2="${y(g)}" stroke="#BBB" stroke-dasharray="3 3"/><text x="${L - 4}" y="${y(g) + 3}" font-size="9" fill="#777" text-anchor="end" stroke="none">${l}</text>`; });
+    pts.forEach((q, i) => { const x = L + gap / 2 + i * (bw + gap); if(q.s != null) s += `<rect x="${x}" y="${y(q.s)}" width="${bw}" height="${T0 + ch - y(q.s)}" fill="${stCol(q.s)}" stroke="none"/><text x="${x + bw / 2}" y="${y(q.s) + 14}" font-size="10" font-weight="700" text-anchor="middle" fill="#FFFFFF" stroke="none">${P(q.s)}</text>`; if(q.k != null) s += `<circle cx="${x + bw / 2}" cy="${y(q.k)}" r="3.5" fill="#fff" stroke="#1B2A41" stroke-width="1.6"/>`; s += `<text x="${x + bw / 2}" y="${H - 8}" font-size="10" text-anchor="middle" fill="#44546E" stroke="none">${shortM(q.m)}</text>`; });
+    return s + `</svg><div style="font-size:11px;color:#7A8499;">Bars: scorecard result. Circles: sales as a percentage of budget.</div>`;
+  }
+  function analyse(rs, p){
+    const M = metrics(rs, p), cur = mEnd(p) >= T(), out = { strengths:[], watch:[], concerns:[], actions:[] }, today = T();
+    const TXT = {
+      sales:['Sales', `Sales are at ${P(M.comp.sales)} of budget (${money(M.act)} against ${money(M.bud)}).`, 'Review the open pipeline against the budget gap, agree the orders that will be closed and the dates, and report progress every week.'],
+      gp:['Gross profit', `Gross profit is ${M.gpA == null ? '—' : (Math.round(M.gpA * 10) / 10) + '%'} against a target of ${Math.round(M.gpT * 10) / 10}%.`, 'Review pricing and discounting before quotations are issued and agree minimum margins for each product line.'],
+      coverage:['Customer coverage', 'Customer visits or A-account visit frequency are behind target.', 'Plan each week around the A accounts first, protect the visit slots, and remove low-value activity.'],
+      nbd:['New business', 'Prospecting activity is behind target (new prospects, prospect visits, new accounts opened).', 'Block fixed prospecting time every week and agree a named target list with the manager.'],
+      mix:['Product mix', 'Sales are concentrated in a few product lines.', 'Agree a plan for each product line that is below its budget, with the customers to approach.'],
+      crm:['Plans, CRM and reporting', 'Call plans, call logging or weekly reports are not meeting the standard.', 'Submit the plan before Monday and log every call on the day it is made.'] };
+    Object.keys(COMPL).forEach(k => { const v = M.comp[k]; if(v == null) return; const t = TXT[k];
+      if(v >= 0.9) out.strengths.push(`${COMPL[k]} is at ${P(v)} of target.`);
+      else { (v >= 0.7 ? out.watch : out.concerns).push(`${t[1]} (${P(v)} of target.)`); out.actions.push(`<b>${t[0]}:</b> ${t[2]}`); } });
+    const weak = M.prod.filter(x => x.bud > 0 && x.act / x.bud < 0.6); if(weak.length) out.concerns.push(`Product lines below 60% of budget: ${weak.map(x => E(x.name) + ' (' + P(x.act / x.bud) + ')').join(', ')}.`);
+    const prev = []; for(let i = 3; i >= 1; i--){ const x = metrics(rs, addMonths(p, -i)).score; if(x != null) prev.push(x); }
+    if(M.score != null && prev.length){ const pm = prev.reduce((a, b) => a + b, 0) / prev.length, d = M.score - pm; out.trend = d >= 0.05 ? `Improving: the scorecard is ${Math.round(d * 100)} points above the average of the previous ${prev.length} month${prev.length > 1 ? 's' : ''}.` : d <= -0.05 ? `Declining: the scorecard is ${Math.round(-d * 100)} points below the average of the previous ${prev.length} month${prev.length > 1 ? 's' : ''}.` : `Stable: within 5 points of the average of the previous ${prev.length} month${prev.length > 1 ? 's' : ''}.`; if(d <= -0.05) out.actions.push('<b>Trend:</b> Agree the reasons for the decline at the meeting and set a recovery target for next month.'); }
+    const open = S.opps.filter(o => rs.includes(o.rep_id) && !['won', 'lost'].includes(o.stage)), openVal = open.reduce((s, o) => s + num(o.value), 0), gap = Math.max(0, M.bud - M.act);
+    if(cur && gap > 0){ if(openVal < gap) { out.concerns.push(`Open pipeline of ${money(openVal)} is smaller than the remaining budget gap of ${money(gap)}, so the budget cannot be met even if every opportunity is won.`); out.actions.push('<b>Pipeline:</b> Create and qualify new opportunities this week to rebuild coverage of the budget gap.'); } else out.strengths.push(`Open pipeline of ${money(openVal)} covers the remaining budget gap of ${money(gap)}.`); }
+    if(cur){ rs.forEach(r => { const over = S.accounts.filter(a => a.rep_id === r && a.tier === 'A' && a.status === 'active' && accStatus(a).r >= 1); if(over.length){ out.concerns.push(`${rs.length > 1 ? E(pName(r)) + ': ' : ''}${over.length} A account${over.length === 1 ? ' is' : 's are'} overdue for a visit (${over.slice(0, 4).map(a => E(a.customer_name)).join(', ')}).`); } }); }
+    const orev = S.reviews.filter(x => rs.includes(x.rep_id) && x.status === 'open').length; if(orev) out.concerns.push(`${orev} accountability review action${orev === 1 ? ' is' : 's are'} still open.`);
+    return out;
+  }
+  function packBody(rs, p, notes){
+    const M = metrics(rs, p), multi = rs.length > 1, isFinal = mEnd(p) < T(), h = (n, t) => `<div class="print-section-title">${n}. ${t}</div>`, tg1 = multi ? null : tg(rs[0]);
+    const S0 = M.kpis[0], y = ytd(rs, p), open = S.opps.filter(o => rs.includes(o.rep_id) && !['won', 'lost'].includes(o.stage)), openVal = open.reduce((s, o) => s + num(o.value), 0);
+    const nm = multi ? 'The sales team' : pName(rs[0]), A = analyse(rs, p), li = a => a.length ? '<ul style="margin:4px 0 8px 18px;padding:0;font-size:12.5px;">' + a.map(x => `<li style="margin-bottom:3px;">${x}</li>`).join('') + '</ul>' : '<p style="font-size:12.5px;color:#777;margin:2px 0 8px;">None.</p>';
+    let b = h(1, 'Executive summary') + `<p style="font-size:13px;">${E(nm)} ${multi ? 'scored' : 'scored'} <b>${P(M.score)}</b> on the scorecard for ${E(mLabel(p))} (${stWord(M.score)}). Sales were ${money(M.act)} against a budget of ${money(M.bud)} (${P(S0.ratio)}), and gross profit was ${M.gpA == null ? '—' : (Math.round(M.gpA * 10) / 10) + '%'} against a target of ${Math.round(M.gpT * 10) / 10}%. ${isFinal ? 'This is the final report for the month.' : 'This report covers the month to date, as at ' + fmtDate(T()) + '.'}${A.trend ? ' Trend: ' + E(A.trend) : ''}</p>`
+      + printTable(['Headline', 'Result', 'Status'], [['Scorecard', P(M.score), stTxt(M.score)], ['Sales against budget', money(M.act) + ' of ' + money(M.bud), stTxt(S0.ratio)], ['Sales year to date', money(y.a) + ' of ' + money(y.b), stTxt(y.b > 0 ? y.a / y.b : null)], ['Open pipeline', money(openVal) + ' (' + open.length + ' opportunities)', ''], ['Orders won this month', M.wonN + ' worth ' + money(S.opps.filter(o => rs.includes(o.rep_id) && o.stage === 'won' && String(o.closed_date || '').slice(0, 7) === p.slice(0, 7)).reduce((s, o) => s + num(o.value), 0)), '']]);
+    if(multi) b += '<p style="margin:10px 0 4px;font-size:12.5px;"><b>Representatives</b></p>' + printTable(['Representative', 'Scorecard', 'Sales against budget', 'Gross profit', 'Coverage', 'New business', 'Reporting'], rs.map(r => { const m = metrics([r], p); return ['<b>' + E(pName(r)) + '</b>', stTxt(m.score), stTxt(m.comp.sales), stTxt(m.comp.gp), stTxt(m.comp.coverage), stTxt(m.comp.nbd), stTxt(m.comp.crm)]; }));
+    const wsum = multi ? cfg().weights : tg1.weights;
+    b += h(2, 'Scorecard') + printTable(['Component', 'Weight', 'Result', 'Status'], Object.keys(COMPL).map(k => [COMPL[k], wsum[k] + '%', M.comp[k] == null ? '—' : P(M.comp[k]), stTxt(M.comp[k])]));
+    b += h(3, 'Results and activity against target') + printTable(['Measure', 'Actual', 'Target', '%', 'Status'], M.kpis.map(k => [k.l, fmtV(k, k.actual), k.target ? fmtV(k, k.target) : '—', P(k.ratio), stTxt(k.ratio)]));
+    if(!multi){ const o = (cfg().rep || {})[rs[0]] || {}; b += `<p style="font-size:12px;color:#44546E;margin:8px 0 2px;"><b>Targets applied to ${E(nm)}:</b> ${SETKEYS.map(([k, l]) => l + ' ' + tg1[k] + (o[k] != null ? ' (individual)' : '')).join('; ')}. Visit frequencies: A ${tg1.freq.A}, B ${tg1.freq.B}, C ${tg1.freq.C} days.</p>`; }
+    b += h(4, 'Six-month trend') + monthChart(rs, p);
+    const rows = []; for(let i = 5; i >= 0; i--){ const m = addMonths(p, -i), q = metrics(rs, m); rows.push([mLabel(m), P(q.score), money(q.act), money(q.bud), P(q.kpis[0].ratio), q.gpA == null ? '—' : (Math.round(q.gpA * 10) / 10) + '%']); }
+    b += printTable(['Month', 'Scorecard', 'Sales', 'Budget', 'Sales against budget', 'Gross profit'], rows);
+    b += h(5, 'Sales by product line') + (M.prod.length ? printTable(['Product line', 'Budget', 'Actual', 'Against budget', 'Status'], M.prod.map(x => [E(x.name), money(x.bud), money(x.act), x.bud > 0 ? P(x.act / x.bud) : '—', x.bud > 0 ? stTxt(x.act / x.bud) : ''])) : '<p style="font-size:12.5px;color:#777;">No product budgets or actuals were entered for this month.</p>');
+    const accs = S.accounts.filter(a => rs.includes(a.rep_id)), cnt = t => accs.filter(a => a.tier === t && a.status !== 'lost').length, top = accs.filter(a => a.status !== 'lost').sort((a, c) => num(c.monthly_value) - num(a.monthly_value)).slice(0, 10), tot = accs.reduce((s, a) => s + num(a.monthly_value), 0);
+    const od = accs.filter(a => ['active', 'dormant'].includes(a.status)).map(a => ({ a, s:accStatus(a) })).filter(x => x.s.r >= 1).sort((x, z) => z.s.r - x.s.r).slice(0, 10);
+    b += h(6, 'Customer coverage') + printTable(['A accounts', 'B accounts', 'C accounts', 'Prospects', 'Required A visits', 'Done'], [[cnt('A'), cnt('B'), cnt('C'), cnt('P'), M.kpis[3].target, M.kpis[3].actual + ' (' + P(M.kpis[3].ratio) + ')']])
+      + '<p style="margin:10px 0 4px;font-size:12.5px;"><b>Top 10 customers by monthly value</b></p>' + printTable(['Customer', multi ? 'Representative' : 'Tier', 'Monthly value', 'Share'], top.map(a => [E(a.customer_name), multi ? E(pName(a.rep_id)) : a.tier, money(a.monthly_value), tot > 0 ? P(num(a.monthly_value) / tot) : '—']))
+      + (mEnd(p) >= T() && od.length ? '<p style="margin:10px 0 4px;font-size:12.5px;"><b>Accounts overdue for a visit (as at ' + E(fmtDate(T())) + ')</b></p>' + printTable(['Customer', 'Tier', multi ? 'Representative' : 'Required every', 'Last visit', 'Days since'], od.map(x => [E(x.a.customer_name), x.a.tier, multi ? E(pName(x.a.rep_id)) : x.s.f + ' days', x.s.lv ? fmtDate(x.s.lv) : 'Never', x.s.ds == null ? '—' : x.s.ds])) : '');
+    const inM = d => d && String(d).slice(0, 7) === p.slice(0, 7), mo = S.opps.filter(o => rs.includes(o.rep_id)), won = mo.filter(o => o.stage === 'won' && inM(o.closed_date)), lost = mo.filter(o => o.stage === 'lost' && inM(o.closed_date));
+    b += h(7, 'Pipeline') + printTable(['Stage', 'Opportunities', 'Value'], STAGES.filter(s => !['won', 'lost'].includes(s[0])).map(([k, l]) => { const l2 = open.filter(o => o.stage === k); return [l, l2.length, money(l2.reduce((s, o) => s + num(o.value), 0))]; }).concat([['<b>Open pipeline</b>', '<b>' + open.length + '</b>', '<b>' + money(openVal) + '</b>']]))
+      + `<p style="font-size:12.5px;margin:8px 0 2px;">Won this month: <b>${won.length}</b> worth <b>${money(won.reduce((s, o) => s + num(o.value), 0))}</b> (new business ${money(won.filter(o => o.is_new).reduce((s, o) => s + num(o.value), 0))}). Lost this month: <b>${lost.length}</b> worth <b>${money(lost.reduce((s, o) => s + num(o.value), 0))}</b>.</p>`
+      + (lost.length ? printTable(['Customer', 'Opportunity', 'Value', 'Reason'], lost.map(o => [E(o.customer_name || ''), E(o.title), money(o.value), E(o.lost_reason || '—')])) : '');
+    const wk = mondaysIn(p).filter(m => m <= T()), wrows = [], cm = [];
+    rs.forEach(r => wk.forEach(m => { const pl = S.plans.find(x => x.rep_id === r && x.week_start === m), f = weekFigures(r, m); wrows.push([multi ? E(pName(r)) : fmtDate(m), multi ? fmtDate(m) : (pl && pl.status === 'submitted' && String(pl.submitted_at).slice(0, 10) <= m ? 'Yes' : 'No'), multi ? (pl && pl.status === 'submitted' && String(pl.submitted_at).slice(0, 10) <= m ? 'Yes' : 'No') : f.done + ' of ' + f.planned, multi ? f.done + ' of ' + f.planned : f.aSeen + ' of ' + f.aReq, pl && pl.report_status === 'submitted' ? 'Yes' : 'No']); const rp = (pl && pl.report) || {}; if(pl && pl.report_status === 'submitted' && (rp.achieved || rp.short)) cm.push(`<p style="font-size:12px;margin:6px 0;"><b>${multi ? E(pName(r)) + ', w' : 'W'}eek of ${E(fmtDate(m))}.</b> Achieved: ${E(String(rp.achieved || '—').slice(0, 350))}<br>Fell short: ${E(String(rp.short || '—').slice(0, 350))}</p>`); }));
+    b += h(8, 'Weekly planning and reporting') + printTable(multi ? ['Representative', 'Week of', 'Plan on time', 'Visits done of planned', 'Weekly report submitted'] : ['Week of', 'Plan on time', 'Visits done of planned', 'A accounts seen', 'Weekly report submitted'], wrows) + (cm.length ? '<p style="margin:10px 0 2px;font-size:12.5px;"><b>From the weekly reports</b></p>' + cm.join('') : '');
+    const rv = S.reviews.filter(x => rs.includes(x.rep_id) && inM(x.review_date)), fl = mEnd(p) >= T() ? rs.map(r => [r, flagsFor(r)]) : [];
+    b += h(9, 'Accountability') + (fl.length ? fl.map(([r, f]) => `<p style="font-size:12.5px;margin:4px 0;"><b>${E(pName(r))}:</b> ${f.length ? f.map(x => x[1]).join(' ') : 'No flags. Planning and execution are on track.'}</p>`).join('') : '') + (rv.length ? printTable(['Date', 'Representative', 'Expected', 'Measured', 'Gap', 'Agreed action', 'Status'], rv.map(x => [fmtDate(x.review_date), E(pName(x.rep_id)), E(x.expected || ''), E(x.measured || ''), E(x.gap || ''), E(x.agreed_action || ''), E(x.status)])) : '<p style="font-size:12.5px;color:#777;">No accountability reviews were recorded this month.</p>');
+    b += h(10, 'Analysis and Opportunities for Improvement') + `<p style="font-size:12.5px;margin:4px 0;"><b>Strengths</b></p>${li(A.strengths)}<p style="font-size:12.5px;margin:4px 0;"><b>Concerns</b></p>${li(A.concerns)}<p style="font-size:12.5px;margin:4px 0;"><b>To watch</b></p>${li(A.watch)}<p style="font-size:12.5px;margin:4px 0;"><b>Opportunities for Improvement</b></p>${li(A.actions)}<p style="font-size:11px;color:#7A8499;">The analysis is generated from the figures above using fixed rules (on track at 90% or more, watch from 70% to 89%, off track below 70%). The meeting decides what is agreed.</p>`;
+    b += h(11, 'Meeting notes, decisions and sign-off') + `<p style="font-size:12.5px;white-space:pre-wrap;min-height:60px;border:1px solid #CCC;padding:8px;">${E(notes || '') || '&nbsp;'}</p>` + printTable(['Agreed action', 'Owner', 'Due date'], [['', '', ''], ['', '', ''], ['', '', '']]) + printTable(['Role', 'Name', 'Signature', 'Date'], [[multi ? 'Sales representatives' : 'Sales representative', multi ? '' : E(nm), '', ''], ['Sales Manager', '', '', ''], ['Managing Director', '', '', '']]);
+    return b;
+  }
+  const monthKey = rs => rs.join(',') + '|' + S.period;
+  function vMonth(){
+    const rs = scopeReps(); if(!rs.length) return '<div class="sm-card">No representative is selected, or none has been set up yet.</div>';
+    const fin = mEnd(S.period) < T(); S.notes = S.notes || {};
+    return `<div class="sm-bar"><span class="sm-pill" style="background:${fin ? '#1B8E3E' : '#EF6C00'};">${fin ? 'Final month report' : 'Month to date'}</span><span style="font-size:12.5px;color:#7A8499;">${E(rs.length > 1 ? 'All representatives' : pName(rs[0]))}, ${E(mLabel(S.period))}. Use the arrows to change the month; a representative can produce this at any time.</span><span style="flex:1"></span><button class="btn-primary" onclick="smMonthPrint()">Print or save as PDF</button></div>
+      <div class="sm-card"><div class="field"><label style="font-weight:700;font-size:13px;">Notes for the monthly meeting (printed in the pack)</label><textarea id="sm-mn" oninput="smNote(this.value)" style="width:100%;min-height:54px;">${E(S.notes[monthKey(rs)] || '')}</textarea></div></div>
+      <div class="sm-card sm-pack">${packBody(rs, S.period, S.notes[monthKey(rs)])}</div>`;
+  }
+  window.smNote = v => { const rs = scopeReps(); S.notes = S.notes || {}; S.notes[monthKey(rs)] = v; };
+  window.smMonthPrint = () => {
+    const rs = scopeReps(); if(!rs.length) return; const fin = mEnd(S.period) < T(); S.notes = S.notes || {};
+    const ref = 'SALES-MR-' + S.period.slice(0, 7) + '-' + (rs.length > 1 ? 'ALL' : String(pName(rs[0])).split(/\s+/).map(x => x[0]).join('').toUpperCase());
+    printRecord('Monthly Sales Report Pack', ref, [['Representative', E(rs.length > 1 ? 'All representatives' : pName(rs[0]))], ['Month', E(mLabel(S.period))], ['Status', fin ? 'Final month report' : 'Month to date as at ' + fmtDate(T())], ['Prepared', fmtDate(T())]], packBody(rs, S.period, S.notes[monthKey(rs)]), null, 'sales');
+  };
+  { const st = document.createElement('style'); st.textContent = '#sm-root .sm-pack .print-section-title{font-size:15px;font-weight:700;color:#1F3F73;margin:18px 0 6px;padding-bottom:3px;border-bottom:2px solid #E4E8EF}#sm-root .sm-pack .print-table th{text-align:left;color:#44546E;font-size:11px;padding:5px 7px;border-bottom:2px solid #E4E8EF}#sm-root .sm-pack .print-table td{font-size:12.5px;padding:5px 7px;border-bottom:1px solid #EEF1F5}#sm-root .sm-pack .print-table{margin:4px 0 8px}'; document.head.appendChild(st); }
+
 
   /* ---------- switch, access, navigation ---------- */
   async function loadFlag(){
