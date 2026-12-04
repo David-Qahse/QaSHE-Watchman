@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<meta name="wm-release" content="R89 2026-12-04"><meta charset="UTF-8">
+<meta name="wm-release" content="R89c 2026-12-04"><meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>QaSHE Watchman</title>
 <link rel="manifest" href="manifest.json">
@@ -27598,15 +27598,15 @@ window.submitProblemReport = async function(){
     // Also emails David directly, in addition to the admin console
     // record — a report about the system itself shouldn't rely on him
     // remembering to check a queue.
-    await sendEmailToAddress(
-      'david@groupqashecg.com',
+    window.__probMail = await sendEmailToAddress(
+      'david@qahse.co.za',
       `Watchman problem report: ${STATE.org ? STATE.org.name : 'Unknown organisation'}`,
       `${STATE.profile ? STATE.profile.name : 'A user'} (${STATE.user ? STATE.user.email : 'unknown email'}) reported a problem in QaSHE Watchman:\n\n"${description}"\n\nOrganisation: ${STATE.org ? STATE.org.name : 'Unknown'}\nPage: ${document.getElementById('mod-title') ? document.getElementById('mod-title').textContent : 'Unknown'}`
     );
 
     document.getElementById('report-problem-text').value = '';
     toggleReportProblem();
-    toast('Thank you: this has been reported to Group QaSHE CG.', 'success');
+    if(window.__probMail) toast('Thank you: this has been reported to Group QaSHE CG.', 'success'); else toast('Your report was saved, but the email could not be sent. It is on record in the Admin Console.', 'error');
   } catch(e) {
     toast('Could not send report: ' + e.message, 'error');
   } finally {
@@ -42486,8 +42486,8 @@ window.WMTutorial = { open, lessons: () => Object.keys(window.WMLESSONS || {}), 
     try{
       const { error }=await STATE.supabase.from('problem_reports').insert({organisation_id:STATE.org?STATE.org.id:null,reported_by:STATE.user?STATE.user.id:null,reporter_name:STATE.profile?STATE.profile.name:null,reporter_email:STATE.user?STATE.user.email:null,description,page_context:about||null});
       if(error) throw new Error(error.message);
-      try{ await sendEmailToAddress('david@groupqashecg.com','Watchman problem report: '+(STATE.org?STATE.org.name:'Unknown organisation'),(STATE.profile?STATE.profile.name:'A user')+' ('+(STATE.user?STATE.user.email:'unknown email')+') reported a problem in QaSHE Watchman:\n\n"'+description+'"\n\nOrganisation: '+(STATE.org?STATE.org.name:'')); }catch(e){}
-      kpiCloseOverlay(); toast('Thank you: this has been reported to Group QaSHE CG.','success');
+      let _mail=false; try{ _mail=await sendEmailToAddress('david@qahse.co.za','Watchman problem report: '+(STATE.org?STATE.org.name:'Unknown organisation'),(STATE.profile?STATE.profile.name:'A user')+' ('+(STATE.user?STATE.user.email:'unknown email')+') reported a problem in QaSHE Watchman:\n\n"'+description+'"\n\nOrganisation: '+(STATE.org?STATE.org.name:'')); }catch(e){}
+      kpiCloseOverlay(); if(_mail) toast('Thank you: this has been reported to Group QaSHE CG.','success'); else toast('Your report was saved, but the email to Group QaSHE CG could not be sent. It is on record in the Admin Console.','error');
     }catch(e){ btn.disabled=false; btn.textContent='Send'; toast('Could not send: '+e.message,'error'); }
   };
   /* Communications card: the helper switch is replaced by the bug button switch */
@@ -44655,7 +44655,7 @@ ask:'How do you control who has access to what?'};
    the Templates button is removed from module headers.
    ============================================================================ */
 (function(){
-  const SUPPORT_EMAIL = 'david@groupqashecg.com';
+  const SUPPORT_EMAIL = 'david@qahse.co.za';
   window.WM_SUPPORT_EMAIL = SUPPORT_EMAIL;
 
   const _rq = window.wmRequestChange;
@@ -44679,9 +44679,9 @@ ask:'How do you control who has access to what?'};
         organisation_id: STATE.org.id, requested_by: STATE.user.id, requested_by_name: memberName(STATE.user.id),
         record_type: type || null, record_id: id || null, record_label: about, message: msg, routed_to_user_id: null, status: 'open' });
       if(error) console.warn('change request not stored', error.message);
-      await sendEmailToAddress(SUPPORT_EMAIL, 'Watchman change request: ' + (STATE.org ? STATE.org.name : 'Unknown organisation'),
+      const _sent = await sendEmailToAddress(SUPPORT_EMAIL, 'Watchman change request: ' + (STATE.org ? STATE.org.name : 'Unknown organisation'),
         memberName(STATE.user.id) + ' (' + (STATE.user.email || 'unknown email') + ') asked for a change in QaSHE Watchman:\n\nAbout: ' + about + '\n\n"' + msg + '"\n\nOrganisation: ' + (STATE.org ? STATE.org.name : ''));
-      kpiCloseOverlay(); toast('Thank you: your change request has been sent to Group QaSHE CG.', 'success');
+      kpiCloseOverlay(); if(_sent) toast('Thank you: your change request has been sent to Group QaSHE CG.', 'success'); else toast('Your change request was saved, but the email could not be sent. It is on record in the Admin Console.', 'error');
     } catch(e){ btn.disabled = false; btn.textContent = 'Send'; toast('Could not send: ' + e.message, 'error'); }
   };
 
