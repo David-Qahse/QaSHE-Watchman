@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<meta name="wm-release" content="R90 2026-12-06"><meta charset="UTF-8">
+<meta name="wm-release" content="R91 2026-12-06"><meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>QaSHE Watchman</title>
 <link rel="manifest" href="manifest.json">
@@ -14728,7 +14728,9 @@ function renderAssetSummary(){
   const healthy = infos.filter(x=>x.h.key==='green').length, attn = infos.filter(x=>x.h.key==='amber'||x.h.key==='red').length;
   const overdue = list.filter(assetIsOverdue).length, quar = list.filter(a=>a.current_status==='quarantine').length;
   const scored = infos.filter(x=>x.h.pct!=null), avg = scored.length ? Math.round(scored.reduce((s,x)=>s+x.h.pct,0)/scored.length) : null;
-  el.innerHTML = `<div class="mr-stat-row" style="margin-bottom:14px;">
+  const _hseg = [{ label:'Healthy', count:healthy, color:'green' }, { label:'Watch / action', count:attn, color:'amber' }, { label:'Not yet scored', count:list.length - healthy - attn, color:'grey' }];
+  el.innerHTML = `<div class="wd-grid" style="grid-template-columns:minmax(260px,340px);margin-bottom:14px;">${complianceCard('Asset health', 'assets', _hseg, avg==null ? null : 'average ' + avg + '%')}</div>
+  <div class="mr-stat-row" style="margin-bottom:14px;">
     ${mrStatCard(list.length, 'Assets', null, null)}
     ${mrStatCard(avg==null?'—':avg+'%', 'Average health', null, avg==null?null:(avg>=85?'var(--green)':avg>=60?'var(--amber)':'var(--red)'))}
     ${mrStatCard(healthy, 'Healthy', null, 'var(--green)')}
@@ -14839,9 +14841,7 @@ async function openAssetDetail(id){
           <div style="display:flex; gap:6px; justify-content:center; margin-top:6px;"><button class="btn-small primary" onclick="assetUploadPhoto('${a.id}')">Upload</button>${photo ? `<button class="btn-small" onclick="assetRemovePhoto('${a.id}')">Remove</button>` : ''}</div>` : ''}
         </div>
         <div style="flex:0 0 auto; text-align:center; min-width:180px;">
-          <div class="mono" style="font-size:10px; color:var(--text-faint); text-transform:uppercase; margin-bottom:2px;">Asset health</div>
-          ${wdDial(h.pct, h.key, 170)}
-          <div style="font-weight:700; font-size:13px; margin-top:-6px;">${escapeHtml(h.label)}</div>
+          ${wmHealthCard(h.pct, h.key, h.label, h.reasons)}
         </div>
         <div style="flex:1; min-width:200px;">
           <div class="mono" style="font-size:10px; color:var(--text-faint); text-transform:uppercase; margin-bottom:6px;">Why this score</div>
@@ -19082,8 +19082,7 @@ window.openAwAssetDetail = async function(id){
           <div style="margin-top:8px;"><button class="btn-small primary" onclick="printAwAssetQrLabel('${a.id}')">Print QR Label</button></div>
         </div>
         <div style="flex:0 0 auto; text-align:center; min-width:170px;">
-          <div class="mono" style="font-size:10px; color:var(--text-faint); text-transform:uppercase; margin-bottom:2px;">Asset health</div>
-          ${(() => { const pct = awHealthPercent(a); const st = wdStatus(pct); return wdDial(pct, st.key, 160) + `<div style="font-weight:700; font-size:13px; margin-top:-6px;">${pct==null ? 'Not assessed' : st.label}</div>`; })()}
+          ${(() => { const pct = awHealthPercent(a); const st = wdStatus(pct); return wmHealthCard(pct, st.key, pct==null ? 'Not assessed' : st.label, [pct==null ? 'No assessment recorded yet' : 'From the latest assessment']); })()}
         </div>
         <div style="flex:1; min-width:220px;">
           <p style="font-size:12.5px; color:var(--text-dim);">Print the QR label and attach it to the physical asset on site. It's ready to scan the moment field data capture (a later stage of Asset Watchman) goes live: nothing will need reprinting.</p>
@@ -27019,7 +27018,7 @@ function sfStandaloneHtml(f, title, body){
 .print-section-title{font-weight:700; font-size:13px; margin:16px 0 8px; border-bottom:1px solid #EDEBE9; padding-bottom:4px;}
 .print-table{width:100%; border-collapse:collapse; font-size:11px; margin-top:8px;} .print-table th{text-align:left; padding:6px 8px; background:#F0F0EF; border:1px solid #E3E1DF; text-transform:uppercase; font-size:9.5px; color:#615C59;} .print-table td{padding:6px 8px; border:1px solid #E3E1DF; vertical-align:top;}
 .sfp-break{page-break-before:always; break-before:page; height:0;} .sfp-tab{font-size:10px; text-transform:uppercase; letter-spacing:.06em; color:#9C9895; font-family:Arial,Helvetica,sans-serif;}
-.oc-tree,.oc-tree ul{display:flex; justify-content:center; padding:0; margin:0; list-style:none;} .oc-tree li{list-style:none; padding:10px 8px 0; text-align:center;} .oc-card{display:inline-block; border:1px solid #E3E1DF; border-radius:8px; padding:6px 10px; min-width:120px;} .oc-avatar{display:none;} .oc-name{font-weight:600;} .oc-title{font-size:10.5px; color:#615C59;}
+.oc-tree,.oc-tree ul{display:flex; justify-content:center; padding:0; margin:0; list-style:none;} .oc-tree li{list-style:none; padding:10px 8px 0; text-align:center;} .oc-card{display:flex; flex-direction:column; justify-content:center; align-items:center; box-sizing:border-box; width:150px; height:54px; overflow:hidden; border:1px solid #E3E1DF; border-radius:8px; padding:4px 8px;} .oc-avatar{display:none;} .oc-name{font-weight:600; font-size:11px; line-height:1.15; max-height:2.3em; overflow:hidden;} .oc-title{font-size:9.5px; line-height:1.15; max-height:2.3em; overflow:hidden; color:#615C59;}
 .foot{margin-top:24px; padding-top:8px; border-top:1px solid #E3E1DF; font-size:10px; color:#9C9895;} @media print{body{margin:0;}}</style></head><body>
 <div class="print-header"><div class="print-brand">${sfE(STATE.org.name)}</div><div class="print-doc-title">${sfE(title)}</div><div class="print-ref">${sfE(sfPRef(f))} · Generated ${new Date().toLocaleString('en-GB')} from QaSHE Watchman</div></div>
 <div class="print-meta-grid">${sfPMeta(f).map(([k,v]) => `<div><b>${k}:</b> ${v}</div>`).join('')}</div>
@@ -54700,7 +54699,7 @@ Likelihood and impact are whole numbers from 1 to 5.`;
       if(w.key === 'approved'){ if((d.workflow_status && d.workflow_status !== 'approved') || openReq(d.id)){ row.status = 'Approved (under review)'; row.color = '#C77700'; row.underReview = true; } a.push(row); }
       /* a revision is being worked on: the last approved version stays in force and visible, marked as under review */
       else if(d.ever_approved && !['withdrawn', 'superseded'].includes(w.key)){ const v = approvedCopy(d, row); if(v) a.push(v); }
-      else if(['withdrawn', 'superseded'].includes(w.key) && (d.ever_approved || d.approval_status === 'approved' || d.approver_signed_off_at)){ row.sec = 'B'; row.src = 'Watchman: superseded or withdrawn'; row.hist = true; row.uploaded = d10(d.current_revision_date); b.push(row); }
+      else if(!d.voided_at && ['withdrawn', 'superseded'].includes(w.key) && (d.ever_approved || d.approval_status === 'approved' || d.approver_signed_off_at)){ row.sec = 'B'; row.src = 'Watchman: superseded or withdrawn'; row.hist = true; row.uploaded = d10(d.current_revision_date); b.push(row); }
       /* drafts, reviews and documents awaiting approval stay in Documents Work in Progress only */
     });
     try{ (window.WM_PDF_SOURCES || []).forEach(x => x.rows().forEach(r => {
@@ -54722,20 +54721,20 @@ Likelihood and impact are whole numbers from 1 to 5.`;
   const badge = r => (r.kind === 'c' && !['approved', 'withdrawn', 'superseded'].includes(r.wf)) || (r.underReview && r.kind !== 'b')
     ? `<span class="sev-badge" style="background:${r.color};color:#fff;cursor:pointer;" title="Open in Documents Work in Progress" onclick="event.stopPropagation(); hubOpenDoc('${r.id}')">${E(r.status)} ›</span>`
     : `<span class="sev-badge" style="background:${r.color || '#5A6B7B'};color:#fff;">${E(r.status)}</span>`;
-  const viewBtn = r => r.kind === 'v' ? ((r.revId || r.path) ? `<button class="btn-small" title="The approved version in force while the revision is under review" onclick="event.stopPropagation(); mr2Open('v','${r.id}')">View approved copy</button>` : '') : r.kind === 'c' ? `<button class="btn-small" onclick="event.stopPropagation(); downloadDocumentPdf('${r.id}')">View Document</button> <button class="btn-small" onclick="event.stopPropagation(); printDocumentContent('${r.id}')" title="Download an editable Word (.docx) copy">Word</button>`
-    : r.kind === 'p' ? `<button class="btn-small" onclick="event.stopPropagation(); processDocumentPdf('${r.id}')">View Document</button>`
-    : r.kind === 'r' ? `<button class="btn-small" onclick="event.stopPropagation(); perfReportPdf('${r.id}')">View Document</button>`
-    : r.kind === 'd' ? `<button class="btn-small" onclick="event.stopPropagation(); wmDigitalDocPdf('${r.id}')">View Document</button>`
-    : (r.path ? `<button class="btn-small" onclick="event.stopPropagation(); downloadFromBucket('documents','${r.path}')">View Document</button>` : '');
+  const viewBtn = r => r.kind === 'v' ? ((r.revId || r.path) ? `<button class="btn-small" title="The approved version in force while the revision is under review" onclick="event.stopPropagation(); mr2Open('v','${r.id}')">View approved copy</button>` : '') : (['c', 'p', 'r', 'd'].includes(r.kind) || r.path) ? `<button class="btn-small" onclick="event.stopPropagation(); wmViewDoc('${r.kind}','${r.id}')">View Document</button>` : '';
   const reqBtn = r => (r.kind === 'r' || r.kind === 'd' || r.hist || r.underReview) ? '' : `<button class="btn-small" onclick="event.stopPropagation(); ${r.kind === 'p' ? "processRequestUpdate('" + r.id + "')" : r.kind === 'b' ? "wmHistRequest('" + r.id + "')" : "mrRequestUpdate('" + r.kind + "','" + r.id + "')"}">Request update</button>`;
-  const delBtn = r => ((r.kind === 'c' || r.kind === 'b') && (STATE.myRole === 'admin' || (STATE.profile && STATE.profile.is_platform_staff))) ? `<button class="btn-small" style="color:#b21616;border-color:#b21616;" title="Delete this document permanently (administrators only)" onclick="event.stopPropagation(); mrDeleteDoc('${r.kind}','${r.id}')">Delete</button>` : '';
+  const delBtn = r => '';   /* R91: deleting is done only while viewing a document, by an administrator, with a justification */
   const tableA = rows => rows.length ? `<table><tr><th>Document Number</th><th>Title</th><th>Department</th><th>Type</th><th>Rev / date</th><th>Status</th><th>Source</th><th></th></tr>${rows.map(r => `<tr class="clickable" onclick="mr2Open('${r.kind}','${r.id}')" title="Click to view the document as PDF"><td class="mono-cell">${E(r.num)}</td><td class="strong">${E(r.title)}${r.histRef ? `<div style="font-size:10.5px;font-weight:400;color:var(--text-faint);">Replaces historical document: ${E(r.histRef)}</div>` : ''}</td><td>${E(r.dept)}</td><td>${E(r.type)}</td><td style="text-align:center;">${E(r.rev)}${r.revDate ? `<div style="font-size:10.5px;color:var(--text-faint);white-space:nowrap;">${E(fmtDate(r.revDate))}</div>` : ''}</td><td>${badge(r)}</td><td>${E(r.src)}</td><td style="text-align:right;white-space:nowrap;">${viewBtn(r)} ${wmHistBtn(r)} ${reqBtn(r)} ${delBtn(r)}</td></tr>`).join('')}</table>` : '<div class="empty-state"><p>No documents match.</p></div>';
   const tableB = rows => rows.length ? `<table><tr><th>Document Number</th><th>File / title</th><th>Department</th><th>Type</th><th>Uploaded</th><th>Status</th><th></th></tr>${rows.map(r => `<tr class="clickable" onclick="mr2Open('b','${r.id}')" title="Click to open the uploaded file"><td class="mono-cell">${E(r.num)}</td><td class="strong">${E(r.title)}</td><td>${E(r.dept)}</td><td>${E(r.type)}</td><td>${r.uploaded ? E(fmtDate(r.uploaded)) : ''}</td><td>${badge(r)}</td><td style="text-align:right;white-space:nowrap;">${viewBtn(r)} ${wmHistBtn(r)} ${reqBtn(r)} ${delBtn(r)}</td></tr>`).join('')}</table>` : '<div class="empty-state"><p>No historical documents match. Use <b>Bulk upload historical documents</b> under Information, Search Filters and Tools to add them.</p></div>';
 
   window.mr2Render = function(){
     const wa = document.getElementById('mr2-table-a'), wb = document.getElementById('mr2-table-b'); if(!wa || !wb) return;
     const f = filtered(), cap = 500;
-    wa.innerHTML = tableA(f.a.slice(0, cap)) + (f.a.length > cap ? '<p style="padding:10px;font-size:12px;color:var(--text-faint);">Showing the first 500: refine your search.</p>' : '');
+    const a1 = f.a.filter(r => ['c', 'v'].includes(r.kind)), a2 = f.a.filter(r => !['c', 'v'].includes(r.kind)), wa2 = document.getElementById('mr2-table-a2');
+    const moreA = n => n > cap ? '<p style="padding:10px;font-size:12px;color:var(--text-faint);">Showing the first 500: refine your search.</p>' : '';
+    wa.innerHTML = (a1.length ? tableA(a1.slice(0, cap)) : '<div class="empty-state"><p>No approved organisation documents match.</p></div>') + moreA(a1.length);
+    if(wa2) wa2.innerHTML = (a2.length ? tableA(a2.slice(0, cap)) : '<div class="empty-state"><p>No live Watchman documents match.</p></div>') + moreA(a2.length);
+    { const c1 = document.getElementById('mr-ca1'), c2 = document.getElementById('mr-ca2'); if(c1) c1.textContent = a1.length + ' of ' + f.all.a.filter(r => ['c', 'v'].includes(r.kind)).length; if(c2) c2.textContent = a2.length + ' of ' + f.all.a.filter(r => !['c', 'v'].includes(r.kind)).length; }
     const b1 = f.b.filter(r => r.conv !== false), b2 = f.b.filter(r => r.conv === false), wb2 = document.getElementById('mr2-table-b2');
     const more = n => n > cap ? '<p style="padding:10px;font-size:12px;color:var(--text-faint);">Showing the first 500: refine your search.</p>' : '';
     wb.innerHTML = tableB(b1.slice(0, cap)) + more(b1.length);
@@ -54767,7 +54766,11 @@ Likelihood and impact are whole numbers from 1 to 5.`;
       <div id="alldocs-smart-progress" style="margin-top:12px;"></div><div id="alldocs-smart-result" style="margin-top:10px;"></div>
     </div>
     <div class="mr-sec"><h3>Section A: Watchman Master Approved Documents Register</h3><span id="mr-ca"></span><span>Approved documents in force. Drafts and documents in review are in Documents Work in Progress until approved.</span></div>
-    <div class="panel" style="padding:0;overflow:hidden;"><div id="mr2-table-a"></div></div>
+    <div class="panel" style="padding:0;overflow:hidden;">
+      <div style="padding:12px 16px 6px;border-bottom:1px solid var(--border,#e3e1df);"><b style="font-size:14px;">A1: Approved Organisation Documents by Watchman</b> <span id="mr-ca1" style="font-size:12px;color:var(--text-faint);margin-left:8px;"></span><div style="font-size:12px;color:var(--text-faint);">The organisation's own documents: policies, procedures, forms and records developed and approved in Document Management.</div></div>
+      <div id="mr2-table-a"></div>
+      <div style="padding:12px 16px 6px;border-top:2px solid var(--border,#e3e1df);border-bottom:1px solid var(--border,#e3e1df);"><b style="font-size:14px;">A2: Approved Watchman Documents Live in Watchman</b> <span id="mr-ca2" style="font-size:12px;color:var(--text-faint);margin-left:8px;"></span><div style="font-size:12px;color:var(--text-faint);">Documents Watchman keeps current from live data: process maps, performance reports, registers, forms and videos.</div></div>
+      <div id="mr2-table-a2"></div></div>
     <div class="mr-sec"><h3>Section B: Organisation Historical Approved Documents Register</h3><span>Request an update on any historical document to bring it into Watchman as a new controlled document.</span></div>
     <div class="panel" style="padding:0;overflow:hidden;">
       <div style="padding:12px 16px 6px;border-bottom:1px solid var(--border,#e3e1df);"><b style="font-size:14px;">B1: Historical documents that follow the Watchman naming convention</b> <span id="mr-cb" style="font-size:12px;color:var(--text-faint);margin-left:8px;"></span><div style="font-size:12px;color:var(--text-faint);">Bulk-uploaded documents already numbered and filed by department and type, and superseded Watchman revisions.</div></div>
@@ -54786,13 +54789,13 @@ Likelihood and impact are whole numbers from 1 to 5.`;
   };
   window.mr2Open = function(kind, id){ if(kind === 'd') return wmDigitalDocPdf(id); if(kind === 'p') return processDocumentPdf(id); if(kind === 'r') return perfReportPdf(id); const r = rows50(); const x = r.a.concat(r.b).find(z => z.kind === kind && String(z.id) === String(id)); if(!x) return; if(x.kind === 'v'){ if(x.revId) return viewRevisionSnapshot(x.revId); if(x.path) return downloadFromBucket('documents', x.path); toast('No stored copy of the approved version.', 'info'); return; } if(x.kind === 'c') return downloadDocumentPdf(x.id); if(x.path) return downloadFromBucket('documents', x.path); toast('This entry has no file to view.', 'info'); };
   window.exportMasterRegister = async function(){
-    try{ const XLSX = await ensureXLSX(); const f = filtered(); const m = r => ({ 'Section':r.sec === 'A' ? 'A: Watchman Master Approved' : (r.sec === 'B' && r.conv === false ? 'B2: Historical, outside naming convention' : 'B1: Historical, naming convention'), 'Document Number':r.num, 'Title':r.title, 'Department':r.dept, 'Type':r.type, 'Revision':r.rev, 'Revision date':r.revDate || '', 'Status':r.status, 'Source':r.src });
+    try{ const XLSX = await ensureXLSX(); const f = filtered(); const m = r => ({ 'Section':r.sec === 'A' ? (['c', 'v'].includes(r.kind) ? 'A1: Approved Organisation Documents' : 'A2: Approved Watchman Documents, live') : (r.sec === 'B' && r.conv === false ? 'B2: Historical, outside naming convention' : 'B1: Historical, naming convention'), 'Document Number':r.num, 'Title':r.title, 'Department':r.dept, 'Type':r.type, 'Revision':r.rev, 'Revision date':r.revDate || '', 'Status':r.status, 'Source':r.src });
       const ws = XLSX.utils.json_to_sheet(f.a.concat(f.b).map(m)); const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, 'Master Register'); XLSX.writeFile(wb, 'master-documents-register.xlsx'); }catch(e){ toast('Export is not available right now.', 'error'); }
   };
   window.printMasterRegister = function(){
     const f = filtered(); const t = (rows, b) => printTable(b ? ['Document Number', 'File / title', 'Department', 'Type', 'Status'] : ['Document Number', 'Title', 'Department', 'Type', 'Rev', 'Status', 'Source'],
       rows.map(r => b ? [E(r.num), E(r.title), E(r.dept), E(r.type), E(r.status)] : [E(r.num), E(r.title), E(r.dept), E(r.type), E(r.rev + (r.revDate ? ' (' + fmtDate(r.revDate) + ')' : '')), E(r.status), E(r.src)]));
-    const body = `<h3 style="margin:10px 0 4px;">Section A: Watchman Master Approved Documents Register (${f.a.length})</h3>${t(f.a, false)}<h3 style="margin:16px 0 4px;">Section B1: Historical documents following the naming convention (${f.b.filter(r => r.conv !== false).length})</h3>${t(f.b.filter(r => r.conv !== false), true)}<h3 style="margin:16px 0 4px;">Section B2: Historical documents outside the naming convention (${f.b.filter(r => r.conv === false).length})</h3>${t(f.b.filter(r => r.conv === false), true)}`;
+    const body = `<h3 style="margin:10px 0 4px;">Section A1: Approved Organisation Documents by Watchman (${f.a.filter(r => ['c', 'v'].includes(r.kind)).length})</h3>${t(f.a.filter(r => ['c', 'v'].includes(r.kind)), false)}<h3 style="margin:16px 0 4px;">Section A2: Approved Watchman Documents Live in Watchman (${f.a.filter(r => !['c', 'v'].includes(r.kind)).length})</h3>${t(f.a.filter(r => !['c', 'v'].includes(r.kind)), false)}<h3 style="margin:16px 0 4px;">Section B1: Historical documents following the naming convention (${f.b.filter(r => r.conv !== false).length})</h3>${t(f.b.filter(r => r.conv !== false), true)}<h3 style="margin:16px 0 4px;">Section B2: Historical documents outside the naming convention (${f.b.filter(r => r.conv === false).length})</h3>${t(f.b.filter(r => r.conv === false), true)}`;
     printRecord('Master Documents Register', `${f.a.length + f.b.length} documents`, [], body, null, 'master_register');
   };
   /* after a bulk upload from the register: refresh the data and the lists, keep the result message */
@@ -57201,6 +57204,7 @@ W.asset_watchman.ask = 'Can you show a client how the condition of their equipme
     ['R71','2026-11-27','Sales Management for Mechanical Rotating Solutions','New bespoke module: weekly call plans, A/B/C customer coverage, pipeline, budgets against results by product line, a weighted scorecard dashboard, Friday reports and an accountability log. Off by default; needs the R71 SQL.',['sales'],LIVE],
     ['R89','2026-12-04','Sales Management: private, admin-only Settings, per-representative targets and Month Report','Representatives now see only their own sales data (enforced in the database). Settings can be opened only by named administrators. Targets, visit frequencies and scorecard weights can be set per representative, who sees them read only under My Targets and can send an amendment request. New Month Report pack with trends, analysis and sign-off. Needs the R89 SQL.',['sales'],LIVE],
     ['R90','2026-12-06','Open at the record, and the historical register in two sections','Reminders and emails open the actual record. Historical documents outside the naming convention are listed in Section B2, with Request an update that assigns a new Watchman number and records the historical reference.',['documents','master_register','tasks'],LIVE],
+    ['R91','2026-12-06','Register split into A1 and A2, administrator-only delete with justification, one View Document pop-up, uniform organisation chart blocks, asset health card','Section A is now A1 (organisation documents) and A2 (live Watchman documents). Deleting is only inside the document view, by an administrator, with a justification, and archives the document with its history. View Document offers plain or magazine and, for administrators, the native download. Organisation chart blocks are one size. Asset health uses the Compliance Dashboard card.',['documents','master_register','orgchart','assets'],LIVE],
     ['R72','2026-11-27','Interactive training video player','Internal training videos now play in a player with chapters, speed control and watched-percentage tracking; completion unlocks after the video has been watched and the percentage is recorded with the comment.',['training'],LIVE],
     ['R73','2026-11-27','Release a document with a recorded justification','The platform developer, or an administrator the developer has authorised, can release any new document (including job descriptions and KPI and appraisal documents) without the standard review and approval. They are recorded as the reviewer and the approver, the reason is kept permanently, and a bypass register shows every such release to an auditor.',['documents','personnel'],LIVE],
     ['R74','2026-11-28','Open straight from the email','Links in document, task and reminder emails now open the item itself. Reviewers and approvers get a Document Review page with every section, a comment or recommended change box under each, and Submit (the other parties are emailed your recommendations). Tasks open on a page where you set the status, add a progress note and comment. Reminder digests link to each item.',['documents','tasks'],LIVE],
@@ -60005,7 +60009,8 @@ W.asset_watchman.ask = 'Can you show a client how the condition of their equipme
   function archRows(){
     const out = [];
     (STATE.bulkDocuments || []).filter(b => b.archived).forEach(b => { const nd = (STATE.documents || []).find(x => x.id === b.superseded_by_document_id);
-      out.push({ num:b.doc_number || 'Not numbered', title:b.file_name || '', dept:dnm(b.department_id), what:'Uploaded original', when:d10(b.created_at), by:nd ? nd.doc_number : '', byId:nd ? nd.id : '', view:b.storage_path ? `downloadFromBucket('documents','${b.storage_path}')` : '' }); });
+      out.push({ num:b.doc_number || 'Not numbered', title:b.file_name || '', dept:dnm(b.department_id), what:'Uploaded original', when:d10(b.created_at), by:nd ? nd.doc_number : (b.archive_reason ? 'Deleted: ' + b.archive_reason : ''), byId:nd ? nd.id : '', view:b.storage_path ? `downloadFromBucket('documents','${b.storage_path}')` : '' }); });
+    (STATE.documents || []).filter(d => d.voided_at).forEach(d => out.push({ num:d.doc_number || 'Not numbered', title:d.title || '', dept:dnm(d.department_id), what:'Deleted document (history kept)', when:d10(d.current_revision_date), by:'Deleted ' + fmtDate(d10(d.voided_at)) + (d.void_reason ? ': ' + d.void_reason : ''), byId:'', view:`openDocumentDetail('${d.id}')` }));
     const inForce = {}; (STATE._docRevs || []).filter(r => r.approval_status === 'approved').forEach(r => { const c = inForce[r.document_id]; if(!c || Number(r.revision_code) > Number(c.revision_code)) inForce[r.document_id] = r; });
     (STATE._docRevs || []).filter(r => r.superseded_at).forEach(r => { const d = (STATE.documents || []).find(x => x.id === r.document_id); if(!d) return;
       if(d.approval_status !== 'approved' && !['withdrawn', 'superseded'].includes(d.status) && inForce[d.id] && inForce[d.id].id === r.id) return;   /* still the approved version in force while its replacement is under review */
@@ -60018,7 +60023,7 @@ W.asset_watchman.ask = 'Can you show a client how the condition of their equipme
     const w = document.getElementById('arch-table'); if(!w) return; const q = ((document.getElementById('arch-q') || {}).value || '').toLowerCase().trim();
     const all = archRows(), f = all.filter(r => !q || (r.num + ' ' + r.title + ' ' + r.dept).toLowerCase().includes(q));
     const c = document.getElementById('arch-count'); if(c) c.textContent = f.length + ' of ' + all.length;
-    w.innerHTML = f.length ? `<table><tr><th>Document Number</th><th>Title</th><th>Department</th><th>Version kept</th><th>Approved / uploaded</th><th>Replaced by</th><th></th></tr>${f.map(r => `<tr><td class="mono-cell">${E(r.num)}</td><td class="strong">${E(r.title)}</td><td>${E(r.dept)}</td><td>${E(r.what)}</td><td>${r.when ? E(fmtDate(r.when)) : ''}</td><td>${r.by ? (r.byId ? `<a href="#" onclick="event.preventDefault(); wmArchGo('${r.byId}')">${E(r.by)}</a>` : E(r.by)) : '—'}</td><td style="text-align:right;">${r.view ? `<button class="btn-small" onclick="${r.view}">View</button>` : ''}</td></tr>`).join('')}</table>` : '<p style="padding:14px;color:var(--text-faint);font-size:12.5px;">' + (q ? 'No archived documents match.' : 'Nothing has been superseded yet. When an update is approved, the version it replaces is kept here.') + '</p>';
+    w.innerHTML = f.length ? `<table><tr><th>Document Number</th><th>Title</th><th>Department</th><th>Version kept</th><th>Approved / uploaded</th><th>Replaced by / deleted</th><th></th></tr>${f.map(r => `<tr><td class="mono-cell">${E(r.num)}</td><td class="strong">${E(r.title)}</td><td>${E(r.dept)}</td><td>${E(r.what)}</td><td>${r.when ? E(fmtDate(r.when)) : ''}</td><td>${r.by ? (r.byId ? `<a href="#" onclick="event.preventDefault(); wmArchGo('${r.byId}')">${E(r.by)}</a>` : E(r.by)) : '—'}</td><td style="text-align:right;">${r.view ? `<button class="btn-small" onclick="${r.view}">View</button>` : ''}</td></tr>`).join('')}</table>` : '<p style="padding:14px;color:var(--text-faint);font-size:12.5px;">' + (q ? 'No archived documents match.' : 'Nothing has been superseded yet. When an update is approved, the version it replaces is kept here.') + '</p>';
   }
   window.wmArchSearch = archTable;
   window.wmArchGo = id => { try{ mr2Open('c', id); }catch(e){} };
@@ -60572,6 +60577,163 @@ W.asset_watchman.ask = 'Can you show a client how the condition of their equipme
       }catch(e){}
       return r;
     }; }
+})();
+
+
+/* =====================================================================
+   R91: View Document pop-up (style + native download), administrator-only
+   delete with justification (archives, history kept), uniform organisation
+   chart blocks, asset health card.
+   ===================================================================== */
+(function(){
+  const E = s => escapeHtml(s == null ? '' : String(s));
+  const arr = a => Array.isArray(a) ? a : [];
+  const isAdmin = () => STATE.myRole === 'admin' || !!(STATE.profile && STATE.profile.is_platform_staff);
+  const sb = () => STATE.supabase;
+
+  /* ---------- the style pop-up can carry extra buttons ---------- */
+  { const o = window.wmAskStyle;
+    window.wmAskStyle = function(opts){
+      const wasOpen = !!document.getElementById('r54-ask');
+      const p = o.apply(this, arguments);
+      if(opts && opts.extra && !wasOpen){
+        const ov = document.getElementById('r54-ask'), ft = ov && ov.querySelector('.ft');
+        if(ft){
+          ft.insertAdjacentHTML('beforebegin', `<div id="r91-extra" style="margin-top:14px;padding-top:12px;border-top:1px solid #E3E1DF;"><div style="font-size:11.5px;color:#7a7571;margin-bottom:6px;">Administrators</div><div style="display:flex;gap:8px;flex-wrap:wrap;">${opts.extra.map((x, i) => `<button type="button" class="btn-small" data-x="${i}" ${x.danger ? 'style="color:#b21616;border-color:#b21616;"' : ''}>${E(x.label)}</button>`).join('')}</div></div>`);
+          ov.addEventListener('click', e => { const b = e.target.closest('[data-x]'); if(!b) return; e.stopPropagation(); const fn = opts.extra[+b.dataset.x].fn; ov.querySelector('[data-a="cancel"]').click(); setTimeout(fn, 30); }, true);
+        }
+      }
+      return p;
+    }; }
+
+  /* ---------- View Document: style, and native download for administrators ---------- */
+  const extOf = x => { const m = String((x && (x.path || x.title)) || '').toLowerCase().match(/\.([a-z0-9]+)(?:\?.*)?$/); return m ? m[1] : ''; };
+  const NATIVE = { pdf:'PDF', doc:'Word', docx:'Word', xls:'Excel', xlsx:'Excel', csv:'Excel', ppt:'PowerPoint', pptx:'PowerPoint' };
+  const rowOf = (kind, id) => (window.wmMrRows ? window.wmMrRows() : []).find(z => z.kind === kind && String(z.id) === String(id));
+
+  window.wmViewDoc = async function(kind, id){
+    const x = rowOf(kind, id); if(!x) return;
+    const admin = isAdmin();
+    if(kind === 'b'){
+      const ext = extOf(x), nat = NATIVE[ext] || 'file', viewable = ['pdf', 'png', 'jpg', 'jpeg', 'gif', 'webp'].includes(ext);
+      if(!viewable && !admin){ toast('This is a ' + nat + ' file. Only an administrator can download the native file. Ask your administrator, or request an update to bring it into Watchman.', 'info'); return; }
+      const ov = document.createElement('div'); ov.id = 'r91-view';
+      ov.style.cssText = 'position:fixed;inset:0;background:rgba(15,23,42,.55);z-index:9500;display:flex;align-items:center;justify-content:center;padding:16px;';
+      ov.innerHTML = `<div style="background:#fff;border-radius:14px;max-width:480px;width:100%;padding:20px 22px;font-family:Arial,Helvetica,sans-serif;">
+        <h3 style="margin:0 0 4px;">${E(x.num && x.num !== 'Not numbered' ? x.num : 'Historical document')}</h3>
+        <p style="font-size:12.5px;color:#555;margin:0 0 14px;word-break:break-word;">${E(x.title || '')}</p>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">${viewable ? '<button class="btn-small primary" data-g="view">View</button>' : ''}${admin ? `<button class="btn-small ${viewable ? '' : 'primary'}" data-g="dl">Download ${E(nat)}</button><button class="btn-small" style="color:#b21616;border-color:#b21616;" data-g="del">Delete…</button>` : ''}<button class="btn-small" data-g="x" style="margin-left:auto;">Close</button></div></div>`;
+      document.body.appendChild(ov);
+      ov.addEventListener('click', e => { const g = e.target.closest('[data-g]'); if(!g && e.target !== ov) return; const k = g && g.dataset.g; ov.remove();
+        if(k === 'view' || k === 'dl') window.downloadFromBucket('documents', x.path);
+        else if(k === 'del') window.wmDeleteDoc('b', id); });
+      return;
+    }
+    if(kind === 'v') return window.mr2Open(kind, id);
+    const extra = [];
+    if(admin && kind === 'c'){
+      extra.push({ label:'Download Word (.docx)', fn:() => window.printDocumentContent(id) });
+      extra.push({ label:'Delete…', danger:true, fn:() => window.wmDeleteDoc('c', id) });
+    }
+    if(!extra.length && window.wmAskEach && !window.wmAskEach()) return window.mr2Open(kind, id);
+    const v = await window.wmAskStyle({ extra });
+    if(!v) return;
+    window.__r54ok = Date.now();
+    window.mr2Open(kind, id);
+  };
+
+  /* ---------- delete: administrators only, only from the document view, with a justification; archives and keeps history ---------- */
+  window.mrDeleteDoc = (kind, id) => window.wmDeleteDoc(kind, id);   /* the old permanent delete is retired */
+  window.wmDeleteDoc = function(kind, id){
+    if(!isAdmin()){ toast('Only an administrator can delete documents.', 'error'); return; }
+    const d = kind === 'b' ? arr(STATE.bulkDocuments).find(z => z.id === id) : arr(STATE.documents).find(z => z.id === id); if(!d) return;
+    const label = kind === 'b' ? ((d.doc_number || 'Not numbered') + '  ' + (d.file_name || '')) : ((d.doc_number || '') + '  ' + (d.title || ''));
+    const ov = document.createElement('div'); ov.id = 'r91-del';
+    ov.style.cssText = 'position:fixed;inset:0;background:rgba(15,23,42,.55);z-index:9600;display:flex;align-items:center;justify-content:center;padding:16px;';
+    ov.innerHTML = `<div style="background:#fff;border-radius:14px;max-width:520px;width:100%;padding:20px 22px;font-family:Arial,Helvetica,sans-serif;">
+      <h3 style="margin:0 0 4px;color:#b21616;">Delete document</h3>
+      <p style="font-size:12.5px;margin:0 0 10px;"><b>${E(label)}</b></p>
+      <p style="font-size:12.5px;color:#555;margin:0 0 10px;">The document is taken out of use and moved to <b>Archived and superseded documents</b>. Its number, revisions, comments and history are kept for audit. Your justification, your name and the date are recorded.</p>
+      <div class="field"><label>Justification (required)</label><textarea id="r91-why" style="min-height:80px;" placeholder="Why is this document being deleted?"></textarea></div>
+      <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px;"><button class="btn-small" onclick="document.getElementById('r91-del').remove()">Cancel</button><button class="btn-small" id="r91-go" style="background:#b21616;color:#fff;border-color:#b21616;" onclick="wmDeleteDocGo('${kind}','${id}')">Delete and archive</button></div></div>`;
+    document.body.appendChild(ov); setTimeout(() => { const t = document.getElementById('r91-why'); if(t) t.focus(); }, 30);
+  };
+  window.wmDeleteDocGo = async function(kind, id){
+    if(!isAdmin()) return;
+    const why = (document.getElementById('r91-why').value || '').trim();
+    if(why.length < 10){ toast('Please give a justification of at least a short sentence.', 'error'); return; }
+    const btn = document.getElementById('r91-go'); if(btn) btn.disabled = true;
+    const now = new Date().toISOString(), who = STATE.user.id;
+    if(kind === 'b'){
+      const r = await sb().from('bulk_documents').update({ archived:true, archive_reason:why, archived_at:now, archived_by:who }).eq('id', id);
+      if(r.error){ toast('Could not archive: ' + r.error.message + ' (run the R91 SQL file first).', 'error'); if(btn) btn.disabled = false; return; }
+      const d = arr(STATE.bulkDocuments).find(z => z.id === id); if(d) Object.assign(d, { archived:true, archive_reason:why, archived_at:now, archived_by:who });
+    } else {
+      let r = await sb().from('documents').update({ status:'withdrawn', voided_at:now, voided_by:who, void_reason:why }).eq('id', id);
+      if(r.error){ r = await sb().from('documents').update({ status:'withdrawn' }).eq('id', id); }
+      if(r.error){ toast('Could not delete: ' + r.error.message, 'error'); if(btn) btn.disabled = false; return; }
+      const d = arr(STATE.documents).find(z => z.id === id); if(d) Object.assign(d, { status:'withdrawn', voided_at:now, voided_by:who, void_reason:why });
+      try{ await sb().from('document_workflow_comments').insert({ organisation_id:STATE.org.id, document_id:id, stage:'approval', author_id:who, author_role:'creator', color:'#c0392b',
+        comment_text:'[Recorded] Document deleted and archived by ' + memberName(who) + ' on ' + fmtDate(now.slice(0, 10)) + '. Justification: ' + why }); }catch(e){}
+      try{ await sb().from('document_review_requests').update({ status:'cancelled' }).eq('document_id', id).in('status', ['pending', 'in_progress']); }catch(e){}
+    }
+    const ov = document.getElementById('r91-del'); if(ov) ov.remove();
+    try{ if(kind !== 'b' && window.loadDocuments) await window.loadDocuments(); }catch(e){}
+    try{ window.mr2Render(); }catch(e){ try{ renderMasterRegisterPage(); }catch(_){} }
+    try{ if(typeof window.wmArchSearch === 'function') window.wmArchSearch(); }catch(e){}
+    try{ if(kind !== 'b' && typeof renderDocumentsTable === 'function') renderDocumentsTable(); }catch(e){}
+    toast('Document deleted and archived. Its history is kept.', 'success');
+  };
+
+  /* the delete action inside the document view (controlled documents), administrators only */
+  { const o = window.openDocumentDetail;
+    if(o) window.openDocumentDetail = openDocumentDetail = async function(id){
+      const r = await o.apply(this, arguments);
+      try{
+        const d = arr(STATE.documents).find(x => x.id === id), slot = document.getElementById('doc-detail-slot');
+        if(slot && d && isAdmin() && !d.voided_at && d.status !== 'withdrawn' && !document.getElementById('r91-del-btn')){
+          slot.insertAdjacentHTML('afterbegin', `<div id="r91-del-btn" style="display:flex;justify-content:flex-end;margin-bottom:8px;"><button class="btn-small" style="color:#b21616;border-color:#b21616;" onclick="wmDeleteDoc('c','${id}')">Delete document…</button></div>`);
+        }
+        if(slot && d && d.voided_at && !document.getElementById('r91-deleted')) slot.insertAdjacentHTML('afterbegin', `<div id="r91-deleted" style="background:#FDECEA;border-radius:8px;padding:8px 12px;font-size:12.5px;margin-bottom:10px;"><b>Deleted and archived</b> on ${E(fmtDate(String(d.voided_at).slice(0, 10)))}${d.void_reason ? ': ' + E(d.void_reason) : ''}. The history is kept.</div>`);
+      }catch(e){}
+      return r;
+    }; }
+
+  /* ---------- organisation chart: every block the same size, text fitted ---------- */
+  const css = document.createElement('style'); css.id = 'r91-css';
+  css.textContent = `
+  .oc-tree .oc-card{box-sizing:border-box;width:178px;height:150px;min-width:0;padding:10px 10px;display:flex;flex-direction:column;align-items:center;justify-content:center;overflow:hidden}
+  .oc-tree .oc-card .oc-avatar,.oc-tree .oc-card .oc-avatar-photo{flex:none;margin-bottom:6px}
+  .oc-tree .oc-card .oc-name,.oc-tree .oc-card .oc-title{width:100%;overflow-wrap:anywhere;line-height:1.2}
+  .oc-fit-inner .oc-tree .oc-card{width:112px;height:86px;padding:6px 6px}
+  .wd-card.wm-hc{cursor:default;min-height:0;max-width:340px}.wd-card.wm-hc:hover{transform:none;box-shadow:none;border-color:var(--border)}
+  .wd-card.wm-hc .wd-card-face{min-height:0}`;
+  document.head.appendChild(css);
+  function fitCards(root){
+    (root || document).querySelectorAll('.oc-tree .oc-card').forEach(c => {
+      if(c.dataset.fit === '1') return; c.dataset.fit = '1';
+      const nm = c.querySelector('.oc-name'), tt = c.querySelector('.oc-title'), av = c.querySelector('.oc-avatar,.oc-avatar-photo');
+      let n = parseFloat(getComputedStyle(nm || c).fontSize) || 12.5, t = tt ? (parseFloat(getComputedStyle(tt).fontSize) || 11) : 0, g = 0;
+      while(c.scrollHeight > c.clientHeight + 1 && g++ < 14 && (n > 7.5 || t > 7)){
+        if(n > 7.5 && nm){ n -= 0.5; nm.style.fontSize = n + 'px'; }
+        if(t > 7 && tt){ t -= 0.5; tt.style.fontSize = t + 'px'; }
+        if(g > 8 && av && av.tagName !== 'IMG'){ av.style.width = av.style.height = '30px'; }
+      }
+    });
+  }
+  window.wmFitOrgCards = fitCards;
+  let tm = null;
+  new MutationObserver(() => { clearTimeout(tm); tm = setTimeout(() => { try{ fitCards(); }catch(e){} }, 120); }).observe(document.body, { childList:true, subtree:true });
+
+  /* ---------- asset health, in the Compliance Dashboard card style ---------- */
+  window.wmHealthCard = function(pct, key, label, sub){
+    const col = (typeof WD_COL !== 'undefined' && WD_COL[key]) || '#9C9895';
+    return `<div class="wd-card wd-${key} wm-hc" style="min-width:250px;"><div class="wd-card-face">
+      <div class="wd-card-head"><h4>Asset health</h4><span class="wd-pill ${key}">${E(label)}</span></div>
+      <div class="wd-card-mid">${wdDial(pct, key, 88, { mini:true })}<div class="wd-card-total"><span style="margin:0;line-height:1.45;font-size:11.5px;color:var(--text-dim);">${(Array.isArray(sub) ? sub : [sub]).filter(Boolean).slice(0, 4).map(E).join('<br>')}</span></div></div>
+      ${pct == null ? '' : `<div class="wd-stack"><i style="flex:${Math.max(pct, 1)};background:${col};"></i><i style="flex:${Math.max(100 - pct, 0.01)};background:#EDEBE9;"></i></div>`}
+    </div></div>`;
+  };
 })();
 
 </script>
