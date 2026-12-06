@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<meta name="wm-release" content="R91 2026-12-06"><meta charset="UTF-8">
+<meta name="wm-release" content="R92 2026-12-06"><meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>QaSHE Watchman</title>
 <link rel="manifest" href="manifest.json">
@@ -57205,6 +57205,7 @@ W.asset_watchman.ask = 'Can you show a client how the condition of their equipme
     ['R89','2026-12-04','Sales Management: private, admin-only Settings, per-representative targets and Month Report','Representatives now see only their own sales data (enforced in the database). Settings can be opened only by named administrators. Targets, visit frequencies and scorecard weights can be set per representative, who sees them read only under My Targets and can send an amendment request. New Month Report pack with trends, analysis and sign-off. Needs the R89 SQL.',['sales'],LIVE],
     ['R90','2026-12-06','Open at the record, and the historical register in two sections','Reminders and emails open the actual record. Historical documents outside the naming convention are listed in Section B2, with Request an update that assigns a new Watchman number and records the historical reference.',['documents','master_register','tasks'],LIVE],
     ['R91','2026-12-06','Register split into A1 and A2, administrator-only delete with justification, one View Document pop-up, uniform organisation chart blocks, asset health card','Section A is now A1 (organisation documents) and A2 (live Watchman documents). Deleting is only inside the document view, by an administrator, with a justification, and archives the document with its history. View Document offers plain or magazine and, for administrators, the native download. Organisation chart blocks are one size. Asset health uses the Compliance Dashboard card.',['documents','master_register','orgchart','assets'],LIVE],
+    ['R92','2026-12-06','Sales Management: double-booking flag, reschedule, plan notifications, probability rating, manager leads and questions','Double-booked calls are flagged and blocked. A call not done shows red with Arrange for next week and a Reschedule button that books the new day and time into that week. Submitting a plan emails the administrators and managers (configurable in Settings). Qualified opportunities carry a High, Medium or Low probability. A manager can add a lead and Watchman finds the first free opening in the representative\'s plan. Spelling and grammar are corrected as entries are submitted. A manager can add a question or instruction to any call, shown as a green question mark, with email notification and representative feedback.',['sales'],LIVE],
     ['R72','2026-11-27','Interactive training video player','Internal training videos now play in a player with chapters, speed control and watched-percentage tracking; completion unlocks after the video has been watched and the percentage is recorded with the comment.',['training'],LIVE],
     ['R73','2026-11-27','Release a document with a recorded justification','The platform developer, or an administrator the developer has authorised, can release any new document (including job descriptions and KPI and appraisal documents) without the standard review and approval. They are recorded as the reviewer and the approver, the reason is kept permanently, and a bypass register shows every such release to an auditor.',['documents','personnel'],LIVE],
     ['R74','2026-11-28','Open straight from the email','Links in document, task and reminder emails now open the item itself. Reviewers and approvers get a Document Review page with every section, a comment or recommended change box under each, and Submit (the other parties are emailed your recommendations). Tasks open on a page where you set the status, add a progress note and comment. Reminder digests link to each item.',['documents','tasks'],LIVE],
@@ -57802,6 +57803,49 @@ W.asset_watchman.ask = 'Can you show a client how the condition of their equipme
     let p = S.plans.find(x => x.rep_id === rep && x.week_start === week); if(p) return p;
     return await save('plans', { rep_id:rep, week_start:week, status:'draft' });
   }
+  /* ---- R92 helpers: time overlap, free slots, spelling clean-up, notifications ---- */
+  const tmin = t => { const m = /^(\d{1,2}):(\d{2})/.exec(String(t || '')); return m ? (+m[1]) * 60 + (+m[2]) : null; };
+  const hhmm = n => String(Math.floor(n / 60)).padStart(2, '0') + ':' + String(n % 60).padStart(2, '0');
+  const span = c => { const a = tmin(c.time_from); if(a == null) return null; let b = tmin(c.time_to); if(b == null || b <= a) b = a + 60; return [a, b]; };
+  const clash = (rep, day, from, to, ignoreId) => { const mine = span({ time_from:from, time_to:to }); if(!mine) return []; return S.calls.filter(x => x.rep_id === rep && x.day === day && x.id !== ignoreId && x.status !== 'not_done' && x.kind !== 'admin').filter(x => { const o = span(x); return o && mine[0] < o[1] && mine[1] > o[0]; }); };
+  const isWorkDay = d => { const w = new Date(d + 'T12:00:00').getDay(); return w >= 1 && w <= 5; };
+  const findOpening = (rep, fromDay, mins, tries) => {
+    let d = fromDay; if(!isWorkDay(d)) d = nextWork(d);
+    for(let i = 0; i < (tries || 30); i++){ for(let m = 8 * 60; m + mins <= 17 * 60; m += 30){ if(d === T() && m < tmin(new Date().toTimeString().slice(0, 5))) continue; if(!clash(rep, d, hhmm(m), hhmm(m + mins)).length) return { day:d, from:hhmm(m), to:hhmm(m + mins) }; } d = nextWork(d); }
+    return null;
+  };
+  const nextWork = d => { let x = addDays(d, 1); while(!isWorkDay(x)) x = addDays(x, 1); return x; };
+  window.smClash = (rep, day, from, to, ignoreId) => clash(rep, day, from, to, ignoreId);
+  const callName = c => c.customer_name || acctName(S.accounts.find(x => x.id === c.account_id)) || 'a call';
+  /* Spelling and grammar pass: instant rules first, then the AI assistant for up to about 6 seconds; if it is slow or offline the instant rules still apply. */
+  async function smClean(obj, short){
+    const keys = Object.keys(obj).filter(k => typeof obj[k] === 'string' && obj[k].trim()); const out = Object.assign({}, obj);
+    keys.forEach(k => { try{ out[k] = formatProseText(obj[k]); }catch(e){} });
+    if(!keys.length) return out;
+    const btns = [...document.querySelectorAll('#kpi-overlay .btn-primary')], old = btns.map(b => b.textContent); btns.forEach(b => { b.disabled = true; b.textContent = 'Checking spelling and grammar…'; });
+    const bar = document.querySelector('#sm-root .btn-small.primary'); if(!btns.length) toast('Checking spelling and grammar…');
+    try{
+      const ctl = new AbortController(), to = setTimeout(() => ctl.abort(), 6500);
+      const payload = {}; keys.forEach(k => payload[k] = out[k]);
+      const prompt = 'Correct the spelling, grammar and punctuation of each text value in this JSON object so it reads as neat, professional business English. Do not add, remove or change facts, names, numbers, dates, product codes or meaning. Keep each value short and in the same voice. Reply with ONLY the JSON object, same keys.\n\n' + JSON.stringify(payload);
+      const { data:sd } = await STATE.supabase.auth.getSession(); const token = sd && sd.session && sd.session.access_token;
+      const res = await fetch(`${SUPABASE_URL}/functions/v1/watchman-chat`, { method:'POST', signal:ctl.signal, headers:{ 'Content-Type':'application/json', 'Authorization':'Bearer ' + token }, body:JSON.stringify({ messages:[{ role:'user', content:prompt }], max_tokens:1500 }) });
+      clearTimeout(to); const d = await res.json(); let t = String(d.reply || d.message || '').trim().replace(/^```[a-z]*\n?/i, '').replace(/```$/, '').trim();
+      const j = JSON.parse(t.slice(t.indexOf('{'), t.lastIndexOf('}') + 1));
+      keys.forEach(k => { if(typeof j[k] === 'string' && j[k].trim() && j[k].length < out[k].length * 2 + 40) out[k] = formatProseText(j[k].trim()); });
+    }catch(e){ /* keep the instant-rules result */ }
+    btns.forEach((b, i) => { b.disabled = false; b.textContent = old[i]; });
+    arr(short).forEach(k => { if(typeof out[k] === 'string') out[k] = out[k].replace(/[.\s]+$/, ''); });
+    return out;
+  }
+  const MGR_ROLES = ['admin', 'manager'];
+  const planRecipients = () => { const named = arr(cfg().planNotify); const m = arr(STATE.members).filter(x => x.user_id && x.status !== 'removed'); const ids = named.length ? named : m.filter(x => MGR_ROLES.includes(x.role)).map(x => x.user_id); return [...new Set(ids)]; };
+  const nameOfUser = uid => { const m = arr(STATE.members).find(x => x.user_id === uid); return (m && m.profiles && m.profiles.name) || ((STATE._emailMap || {})[uid] || {}).name || 'a colleague'; };
+  const lineOf = c => dLabel(c.day) + (c.time_from ? ' ' + c.time_from + (c.time_to ? '–' + c.time_to : '') : '') + ': ' + callName(c) + (c.purpose ? ' (' + c.purpose + ')' : '');
+  async function smNotify(userIds, subject, message, okText){
+    const ids = [...new Set(arr(userIds).filter(Boolean))]; if(!ids.length){ return { sent:[], failed:[], none:true }; }
+    try{ await ensureMemberEmails(); const r = await notifyDocumentUsers(ids, subject, message, { includeSelf:false }); return r || { sent:[], failed:[] }; }catch(e){ return { sent:[], failed:ids, err:true }; }
+  }
 
   /* ---------- measurement ---------- */
   function fin(rows, rep, period, f){
@@ -57916,20 +57960,26 @@ W.asset_watchman.ask = 'Can you show a client how the condition of their equipme
   }
 
   /* ---------- my week ---------- */
+  let CONF = {};
   const callHtml = c => { const a = S.accounts.find(x => x.id === c.account_id); const nm = c.customer_name || acctName(a) || '—'; const k = (KINDS.find(x => x[0] === c.kind) || [0, c.kind])[1];
-    return `<div class="sm-call ${c.status}"><div style="display:flex;justify-content:space-between;gap:6px;"><b>${E(c.time_from || '')}${c.time_to ? '–' + E(c.time_to) : ''} ${E(nm)}</b><span style="color:#7A8499;">${E(k)}</span></div><div>${E(c.purpose || '')}</div>${c.status === 'not_done' ? `<div style="color:#B21616;">Not done: ${E(c.reason || '')}${c.note ? ' · ' + E(c.note) : ''}</div>` : c.status === 'done' && c.note ? `<div style="color:#44546E;">${E(c.note)}</div>` : ''}
-      <div style="margin-top:4px;display:flex;gap:6px;flex-wrap:wrap;"><button class="btn-small" onclick="smCallOutcome('${c.id}','done')">Done</button><button class="btn-small" onclick="smCallOutcome('${c.id}','not_done')">Not done</button><button class="btn-small" onclick="smCallEdit('${c.id}')">Edit</button><button class="btn-small" onclick="smCallDel('${c.id}')">Remove</button></div></div>`; };
+    const rs = c.resched_to ? S.calls.find(x => x.id === c.resched_to) : null, dbl = CONF[c.id], q = c.mgr_comment, ans = !!c.rep_feedback;
+    const badge = q ? `<button title="${ans ? 'Manager question answered. Click to view' : 'Manager question or instruction. Click to open and answer'}" onclick="smCallEdit('${c.id}')" style="width:22px;height:22px;border-radius:50%;border:2px solid #1B8E3E;background:${ans ? '#fff' : '#1B8E3E'};color:${ans ? '#1B8E3E' : '#fff'};font-weight:800;font-size:13px;line-height:1;cursor:pointer;padding:0;flex:none;">${ans ? '✓' : '?'}</button>` : '';
+    const nd = c.status === 'not_done' ? (rs ? `<div style="color:#B21616;font-weight:700;">Not done: ${E(c.reason || '')}</div><div style="color:#1B8E3E;font-weight:700;">Rescheduled to ${E(dLabel(rs.day))} ${E(rs.time_from || '')}</div>` : `<div style="color:#B21616;font-weight:700;">Not done: ${E(c.reason || '')}${c.note ? ' · ' + E(c.note) : ''}</div><div style="color:#B21616;">Arrange for next week</div>`) : '';
+    return `<div class="sm-call ${c.status}" ${c.status === 'not_done' && !rs ? 'style="border-left-color:#D50000;background:#FDECEC;"' : ''}><div style="display:flex;justify-content:space-between;gap:6px;align-items:flex-start;flex-wrap:wrap;"><b style="min-width:0;overflow-wrap:anywhere;">${E(c.time_from || '')}${c.time_to ? '–' + E(c.time_to) : ''} ${E(nm)}</b>${badge}</div><div style="color:#7A8499;font-size:11.5px;">${E(k)}</div>${dbl ? `<div style="color:#B25E00;font-weight:700;">⚠ Double booked with ${E(dbl)}</div>` : ''}<div>${E(c.purpose || '')}</div>${nd}${c.status === 'done' && c.note ? `<div style="color:#44546E;">${E(c.note)}</div>` : ''}${c.added_by_mgr ? '<div style="color:#2E5AA8;font-size:11px;">Lead added by manager</div>' : ''}
+      <div style="margin-top:4px;display:flex;gap:6px;flex-wrap:wrap;"><button class="btn-small" onclick="smCallOutcome('${c.id}','done')">Done</button><button class="btn-small" onclick="smCallOutcome('${c.id}','not_done')">Not done</button>${c.status === 'not_done' && !rs ? `<button class="btn-small primary" onclick="smResched('${c.id}')">Reschedule</button>` : ''}<button class="btn-small" onclick="smCallEdit('${c.id}')">Edit</button><button class="btn-small" onclick="smCallDel('${c.id}')">Remove</button></div></div>`; };
   function vWeek(){
     const rep = oneRep(); if(!rep) return noRep();
     const days = [0, 1, 2, 3, 4].map(i => addDays(S.week, i)), cs = S.calls.filter(c => c.rep_id === rep && c.day >= days[0] && c.day <= days[4]), plan = S.plans.find(p => p.rep_id === rep && p.week_start === S.week);
     const tgt = tg(rep), mine = rep === (myP() && myP().id) || isMgr();
+    CONF = {}; cs.filter(c => c.status !== 'not_done' && c.kind !== 'admin').forEach(c => { const o = span(c); if(!o) return; const hit = cs.filter(x => x.id !== c.id && x.day === c.day && x.status !== 'not_done' && x.kind !== 'admin').filter(x => { const y = span(x); return y && o[0] < y[1] && o[1] > y[0]; }); if(hit.length) CONF[c.id] = hit.map(callName).join(', '); });
+    const nDbl = Object.keys(CONF).length;
     const vis = d => cs.filter(c => c.day === d && ['visit','prospect'].includes(c.kind));
     const varTbl = `<table><tr><th>Day</th><th>Planned visits</th><th>Actual visits</th><th>Variance</th></tr>${days.map(d => { const p = vis(d).filter(c => c.planned).length, a = vis(d).filter(c => c.status === 'done').length; return `<tr><td>${dLabel(d)}</td><td>${p}</td><td>${a}</td><td style="color:${a - p < 0 ? '#D50000' : '#1B8E3E'};font-weight:700;">${a - p}</td></tr>`; }).join('')}</table>`;
     const nextMonday = addDays(S.week, 0), deadlineNote = `Plan for this week should be submitted by Friday afternoon the week before.`;
     return `<div class="sm-bar"><button class="btn-small" onclick="smWeek(-1)">&larr; Previous week</button><b>Week of ${E(dLabel(S.week))}</b><button class="btn-small" onclick="smWeek(1)">Next week &rarr;</button><button class="btn-small" onclick="smWeek(0)">This week</button><span style="flex:1"></span>
       <span class="sm-pill" style="background:${plan && plan.status === 'submitted' ? '#1B8E3E' : '#EF6C00'};">${plan && plan.status === 'submitted' ? 'Plan submitted ' + E(fmtDate(String(plan.submitted_at).slice(0, 10))) : 'Plan not submitted'}</span>
-      ${mine ? `<button class="btn-small" onclick="smSuggest()">Suggest my week</button><button class="btn-small primary" onclick="smSubmitPlan()">Submit plan</button>` : ''}</div>
-      <p style="font-size:12px;color:#7A8499;margin:0 0 10px;">Target ${tgt.visitsWeek} customer visits a week: about ${Math.ceil(tgt.visitsWeek / 5)} a day. ${deadlineNote} Mark every call Done or Not done with the real reason, so the report tells the truth.</p>
+      ${isMgr() ? `<button class="btn-small" onclick="smLeadNew()">+ Add a lead to this schedule</button>` : ''}${mine ? `<button class="btn-small" onclick="smSuggest()">Suggest my week</button><button class="btn-small primary" onclick="smSubmitPlan()">Submit plan</button>` : ''}</div>
+      ${nDbl ? `<div style="background:#FFF4E0;border:1px solid #F0B96B;color:#8A4B00;border-radius:8px;padding:8px 12px;margin:0 0 10px;font-size:13px;"><b>⚠ ${nDbl} call${nDbl > 1 ? 's overlap' : ' overlaps'} another call.</b> A representative cannot be with two customers at the same time. Edit one of the flagged calls and choose a different time.</div>` : ''}<p style="font-size:12px;color:#7A8499;margin:0 0 10px;">Target ${tgt.visitsWeek} customer visits a week: about ${Math.ceil(tgt.visitsWeek / 5)} a day. ${deadlineNote} Mark every call Done or Not done with the real reason, so the report tells the truth.</p>
       <div class="sm-grid" style="grid-template-columns:repeat(auto-fit,minmax(210px,1fr));">${days.map(d => `<div class="sm-day"><div style="display:flex;justify-content:space-between;align-items:center;"><b>${dLabel(d)}</b><button class="btn-small" onclick="smCallNew('${d}')">+ Call</button></div>${cs.filter(c => c.day === d).sort((a, b) => String(a.time_from).localeCompare(String(b.time_from))).map(callHtml).join('') || '<p style="color:#aaa;font-size:12px;">Nothing planned.</p>'}</div>`).join('')}</div>
       <div class="sm-card" style="margin-top:14px;"><h3>Planned against actual visits</h3>${varTbl}</div>`;
   }
@@ -57943,16 +57993,77 @@ W.asset_watchman.ask = 'Can you show a client how the condition of their equipme
       <div class="field"><label>Type</label><select id="sm-c-kind">${KINDS.map(([k, l]) => `<option value="${k}" ${c.kind === k ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
       <div class="field"><label>From</label><input id="sm-c-from" type="time" value="${E(c.time_from || '')}"></div><div class="field"><label>To</label><input id="sm-c-to" type="time" value="${E(c.time_to || '')}"></div>
       <div class="field span3"><label>Purpose</label><input id="sm-c-pur" value="${E(c.purpose || '')}" placeholder="e.g. Quote follow-up, product presentation, site assessment"></div></div>
+      <div id="sm-c-warn" style="color:#B25E00;font-weight:700;font-size:13px;margin:6px 0;"></div>
+      ${isMgr() ? `<div class="field span3" style="margin-top:8px;"><label style="color:#1B8E3E;">Manager question or instruction (the representative is emailed when you save)</label><textarea id="sm-c-mgr" style="min-height:70px;border-color:#1B8E3E;" placeholder="e.g. What is the value of this quote? Take the site photos before you leave.">${E(c.mgr_comment || '')}</textarea>${c.mgr_comment ? `<div style="font-size:11.5px;color:#7A8499;">Asked by ${E(c.mgr_comment_name || 'the manager')}${c.mgr_comment_at ? ' on ' + E(fmtDate(String(c.mgr_comment_at).slice(0, 10))) : ''}</div>` : ''}</div>${c.mgr_comment ? `<div class="field span3" style="margin-top:8px;"><label>Representative feedback</label><div style="background:#F3F7F3;border:1px solid #CFE3CF;border-radius:8px;padding:8px;font-size:13px;">${c.rep_feedback ? E(c.rep_feedback) : '<i style="color:#7A8499;">No feedback yet.</i>'}</div></div>` : ''}`
+        : (c.mgr_comment ? `<div style="background:#EAF6EC;border:1px solid #1B8E3E;border-radius:10px;padding:10px;margin-top:8px;"><b style="color:#1B8E3E;">? ${E(c.mgr_comment_name || 'Your manager')} asks</b><div style="margin:4px 0 8px;white-space:pre-wrap;">${E(c.mgr_comment)}</div><div class="field span3"><label>Your feedback or action taken</label><textarea id="sm-c-fb" style="min-height:70px;">${E(c.rep_feedback || '')}</textarea></div></div>` : '')}
       <div class="form-actions"><button class="btn-cancel" onclick="kpiCloseOverlay()">Cancel</button><button class="btn-primary" onclick="smCallSave('${c.day}','${id || ''}')">Save</button></div>`);
+    ['sm-c-from', 'sm-c-to'].forEach(i => { const e = document.getElementById(i); if(e) e.addEventListener('change', () => smWarn(c.day, id)); }); smWarn(c.day, id);
   };
+  window.smWarn = (day, id) => { const w = document.getElementById('sm-c-warn'); if(!w) return; const k = document.getElementById('sm-c-kind').value; const h = k === 'admin' ? [] : clash(oneRep(), day, document.getElementById('sm-c-from').value, document.getElementById('sm-c-to').value, id); w.textContent = h.length ? '⚠ Double booking: ' + h.map(x => callName(x) + ' ' + (x.time_from || '') + '–' + (x.time_to || '')).join(', ') + '. Choose another time.' : ''; };
   window.smPick = () => { const a = S.accounts.find(x => x.id === document.getElementById('sm-c-acc').value); if(a) document.getElementById('sm-c-name').value = a.customer_name; };
   window.smCallEdit = id => { const c = S.calls.find(x => x.id === id); if(c) smCallNew(c.day, id); };
   window.smCallSave = async (day, id) => {
     const rep = oneRep(), g = k => document.getElementById('sm-c-' + k).value, plan = await ensurePlan(rep, monday(day)); if(!plan) return;
-    const row = { rep_id:rep, plan_id:plan.id, account_id:g('acc') || null, customer_name:g('name').trim() || null, day, time_from:g('from') || null, time_to:g('to') || null, kind:g('kind'), purpose:g('pur').trim() || null };
-    if(!row.account_id && !row.customer_name && row.kind !== 'admin'){ toast('Choose the customer or type a name.', 'error'); return; }
+    if(!(g('acc') || g('name').trim()) && g('kind') !== 'admin'){ toast('Choose the customer or type a name.', 'error'); return; }
+    if(g('kind') !== 'admin'){ const h = clash(rep, day, g('from'), g('to'), id); if(h.length){ toast('Double booking: you already have ' + h.map(x => callName(x) + ' ' + (x.time_from || '') + '–' + (x.time_to || '')).join(', ') + ' at that time. Choose another time.', 'error'); return; } }
+    const mg = document.getElementById('sm-c-mgr'), fb = document.getElementById('sm-c-fb'), old = id ? S.calls.find(x => x.id === id) : null;
+    const cl = await smClean({ pur:g('pur'), mgr:mg ? mg.value : '', fb:fb ? fb.value : '' }, ['pur']); cl.name = g('name');
+    const row = { rep_id:rep, plan_id:plan.id, account_id:g('acc') || null, customer_name:cl.name.trim() || null, day, time_from:g('from') || null, time_to:g('to') || null, kind:g('kind'), purpose:cl.pur.trim() || null };
+    let askNew = false, fbNew = false;
+    if(mg){ const t = cl.mgr.trim(); if(t !== ((old && old.mgr_comment) || '')){ row.mgr_comment = t || null; row.mgr_comment_by = t ? STATE.user.id : null; row.mgr_comment_name = t ? ((STATE.profile && STATE.profile.name) || 'Manager') : null; row.mgr_comment_at = t ? new Date().toISOString() : null; if(t){ row.rep_feedback = null; row.rep_feedback_at = null; askNew = true; } } }
+    if(fb){ const t = cl.fb.trim(); if(t !== ((old && old.rep_feedback) || '')){ row.rep_feedback = t || null; row.rep_feedback_at = t ? new Date().toISOString() : null; fbNew = !!t; } }
     if(id) row.id = id; else { row.planned = day >= T() || true; row.status = 'planned'; }
-    if(await save('calls', row)){ kpiCloseOverlay(); shell(); }
+    const saved = await save('calls', row); if(!saved) return; kpiCloseOverlay();
+    let msg = '';
+    if(askNew){ const rp = pById(rep), uid = rp && rp.linked_profile_id; const me = (STATE.profile && STATE.profile.name) || 'Your manager';
+      const r = await smNotify([uid], me + ' has added a question or instruction on your call plan', 'Hello ' + (rp ? rp.full_name.split(' ')[0] : '') + ',\n\n' + me + ' (Manager) has added a question or instruction on your call plan:\n\n' + lineOf(saved) + '\n\nQuestion or instruction:\n' + row.mgr_comment + '\n\nPlease open Sales Management, My Week, and click the green question mark on the call to take action and give your feedback.');
+      msg = r.sent && r.sent.length ? ' ' + (rp ? rp.full_name.split(' ')[0] : 'The representative') + ' has been notified by email.' : ' The email notification could not be sent' + (uid ? '.' : ' because this representative has no linked login.'); }
+    if(fbNew && (saved.mgr_comment_by)){ const r = await smNotify([saved.mgr_comment_by], pName(rep) + ' has answered your question on a call plan', pName(rep) + ' has given feedback on your question about:\n\n' + lineOf(saved) + '\n\nYour question:\n' + saved.mgr_comment + '\n\nFeedback:\n' + saved.rep_feedback + '\n\nOpen Sales Management, My Week, to view it.'); msg = r.sent && r.sent.length ? ' Your manager has been notified.' : ' Your manager could not be emailed.'; }
+    if(msg) toast('Saved.' + msg, msg.includes('could not') ? 'error' : 'success'); shell();
+  };
+  /* ---- Reschedule a call that was not done ---- */
+  window.smResched = id => {
+    const c = S.calls.find(x => x.id === id); if(!c) return; const nx = findOpening(c.rep_id, addDays(monday(c.day), 7), (span(c) || [0, 60])[1] - (span(c) || [0, 60])[0] || 60) || { day:addDays(monday(c.day), 7), from:c.time_from || '08:00', to:c.time_to || '09:00' };
+    kpiOverlay(`<h3 style="font-family:Arial,Helvetica,sans-serif;margin:0 0 6px;">Reschedule · ${E(callName(c))}</h3><p style="font-size:12.5px;color:#7A8499;margin:0 0 10px;">Choose the new day and time. It is added to the plan for that week automatically. The first free opening next week is suggested.</p><div class="form-grid">
+      <div class="field"><label>New day</label><input id="sm-rs-day" type="date" min="${T()}" value="${nx.day}"></div><div class="field"><label>From</label><input id="sm-rs-from" type="time" value="${nx.from}"></div><div class="field"><label>To</label><input id="sm-rs-to" type="time" value="${nx.to}"></div></div>
+      <div id="sm-rs-warn" style="color:#B25E00;font-weight:700;font-size:13px;margin:6px 0;"></div>
+      <div class="form-actions"><button class="btn-cancel" onclick="kpiCloseOverlay()">Cancel</button><button class="btn-primary" onclick="smReschedSave('${id}')">Reschedule</button></div>`);
+    const chk = () => { const w = document.getElementById('sm-rs-warn'), d = document.getElementById('sm-rs-day').value; const h = clash(c.rep_id, d, document.getElementById('sm-rs-from').value, document.getElementById('sm-rs-to').value, null); w.textContent = h.length ? '⚠ Double booking: ' + h.map(x => callName(x) + ' ' + (x.time_from || '')).join(', ') : (d && !isWorkDay(d) ? '⚠ That is a weekend.' : ''); };
+    ['sm-rs-day', 'sm-rs-from', 'sm-rs-to'].forEach(i => document.getElementById(i).addEventListener('change', chk)); chk();
+  };
+  window.smReschedSave = async id => {
+    const c = S.calls.find(x => x.id === id); if(!c) return; const d = document.getElementById('sm-rs-day').value, f = document.getElementById('sm-rs-from').value, t = document.getElementById('sm-rs-to').value;
+    if(!d || !f){ toast('Enter the new day and time.', 'error'); return; } if(!isWorkDay(d)){ toast('Choose a weekday.', 'error'); return; }
+    const h = clash(c.rep_id, d, f, t, null); if(h.length){ toast('Double booking with ' + h.map(callName).join(', ') + '. Choose another time.', 'error'); return; }
+    const plan = await ensurePlan(c.rep_id, monday(d)); if(!plan) return;
+    const nw = await save('calls', { rep_id:c.rep_id, plan_id:plan.id, account_id:c.account_id, customer_name:c.customer_name, day:d, time_from:f, time_to:t || null, kind:c.kind, purpose:c.purpose, planned:true, status:'planned', resched_from:c.id, mgr_comment:c.mgr_comment || null, mgr_comment_by:c.mgr_comment_by || null, mgr_comment_name:c.mgr_comment_name || null, mgr_comment_at:c.mgr_comment_at || null });
+    if(!nw) return; await save('calls', { id:c.id, resched_to:nw.id });
+    kpiCloseOverlay(); toast('Rescheduled to ' + dLabel(d) + ' at ' + f + '. It now appears in that week\'s plan.', 'success'); shell();
+  };
+  /* ---- Manager: add a lead to a representative's schedule; Watchman finds the opening ---- */
+  window.smLeadNew = () => {
+    const rs = reps(), one = oneRep();
+    kpiOverlay(`<h3 style="font-family:Arial,Helvetica,sans-serif;margin:0 0 6px;">Add a lead to a representative's schedule</h3><p style="font-size:12.5px;color:#7A8499;margin:0 0 10px;">Watchman looks at the representative's plan and books the first free opening from the date you choose. The representative is emailed.</p><div class="form-grid">
+      <div class="field"><label>Representative</label><select id="sm-l-rep">${rs.map(r => `<option value="${r}" ${r === one ? 'selected' : ''}>${E(pName(r))}</option>`).join('')}</select></div>
+      <div class="field span2"><label>Lead (customer or company name)</label><input id="sm-l-name" placeholder="e.g. Pump House Engineering, Mr Dlamini"></div>
+      <div class="field span3"><label>What the representative must do, and contact details</label><textarea id="sm-l-pur" style="min-height:70px;" placeholder="e.g. Call on the maintenance manager about the seal upgrade. Contact 082 000 0000."></textarea></div>
+      <div class="field"><label>Type</label><select id="sm-l-kind"><option value="prospect">Prospect visit</option><option value="visit">Customer visit</option><option value="phone">Phone call</option></select></div>
+      <div class="field"><label>Time needed</label><select id="sm-l-mins"><option value="30">30 minutes</option><option value="60" selected>1 hour</option><option value="90">1½ hours</option><option value="120">2 hours</option></select></div>
+      <div class="field"><label>Not before</label><input id="sm-l-from" type="date" min="${T()}" value="${T()}"></div>
+      <div class="field span3"><label><input type="checkbox" id="sm-l-opp" checked> Also record it as a Lead in the Pipeline</label></div></div>
+      <div class="form-actions"><button class="btn-cancel" onclick="kpiCloseOverlay()">Cancel</button><button class="btn-primary" onclick="smLeadSave()">Find an opening and add</button></div>`);
+  };
+  window.smLeadSave = async () => {
+    const g = k => document.getElementById('sm-l-' + k).value, rep = g('rep'); if(!rep){ toast('Choose the representative.', 'error'); return; } if(!g('name').trim()){ toast('Enter the lead name.', 'error'); return; }
+    const cl = await smClean({ pur:g('pur') }, ['pur']); cl.name = g('name'); const mins = +g('mins'), slot = findOpening(rep, g('from') || T(), mins, 40);
+    if(!slot){ toast('No free opening found in the next 8 weeks.', 'error'); return; }
+    const plan = await ensurePlan(rep, monday(slot.day)); if(!plan) return; const me = (STATE.profile && STATE.profile.name) || 'Manager';
+    const call = await save('calls', { rep_id:rep, plan_id:plan.id, customer_name:cl.name.trim(), day:slot.day, time_from:slot.from, time_to:slot.to, kind:g('kind'), purpose:cl.pur.trim() || 'Follow up lead from manager', planned:true, status:'planned', added_by_mgr:true, mgr_comment:cl.pur.trim() || null, mgr_comment_by:STATE.user.id, mgr_comment_name:me, mgr_comment_at:new Date().toISOString() });
+    if(!call) return;
+    if(document.getElementById('sm-l-opp').checked) await save('opps', { rep_id:rep, customer_name:cl.name.trim(), title:'Lead: ' + cl.name.trim(), stage:'lead', value:0, is_new:true, notes:cl.pur.trim() || null, created_date:T() });
+    const rp = pById(rep), uid = rp && rp.linked_profile_id;
+    const r = await smNotify([uid], me + ' has added a lead to your schedule', 'Hello ' + (rp ? rp.full_name.split(' ')[0] : '') + ',\n\n' + me + ' (Manager) has added a lead for you to follow up:\n\n' + lineOf(call) + '\n\nDetails:\n' + (cl.pur.trim() || '') + '\n\nIt has been placed in your first free opening. Please open Sales Management, My Week, to see it and give feedback.');
+    kpiCloseOverlay(); S.rep = rep; S.week = monday(slot.day); toast('Lead booked for ' + pName(rep) + ' on ' + dLabel(slot.day) + ' at ' + slot.from + (r.sent && r.sent.length ? '. Representative notified.' : '. Email could not be sent.'), r.sent && r.sent.length ? 'success' : 'error'); shell();
   };
   window.smCallDel = async id => { if(confirm('Remove this call from the plan?') && await del('calls', id)) shell(); };
   window.smCallOutcome = (id, st) => {
@@ -57961,12 +58072,21 @@ W.asset_watchman.ask = 'Can you show a client how the condition of their equipme
       <div class="field span3"><label>${st === 'done' ? 'Outcome, next step, anything the manager should know' : 'What will you do to recover this call?'}</label><textarea id="sm-o-n" style="min-height:80px;">${E(c.note || '')}</textarea></div></div>
       <div class="form-actions"><button class="btn-cancel" onclick="kpiCloseOverlay()">Cancel</button><button class="btn-primary" onclick="smOutcomeSave('${id}','${st}')">Save</button></div>`);
   };
-  window.smOutcomeSave = async (id, st) => { const r = document.getElementById('sm-o-r'); if(await save('calls', { id, status:st, reason:r ? r.value : null, note:document.getElementById('sm-o-n').value.trim() || null, logged_at:new Date().toISOString() })){ kpiCloseOverlay(); shell(); } };
+  window.smOutcomeSave = async (id, st) => { const r = document.getElementById('sm-o-r'); const cl = await smClean({ n:document.getElementById('sm-o-n').value }); if(await save('calls', { id, status:st, reason:r ? r.value : null, note:cl.n.trim() || null, logged_at:new Date().toISOString() })){ kpiCloseOverlay(); if(st === 'not_done'){ const c = S.calls.find(x => x.id === id); if(c){ setTimeout(() => smResched(id), 50); toast('Please choose a new day and time for this call.', 'info'); return; } } shell(); } };
   window.smSubmitPlan = async () => {
     const rep = oneRep(); const plan = await ensurePlan(rep, S.week); if(!plan) return;
-    const n = S.calls.filter(c => c.rep_id === rep && c.day >= S.week && c.day <= addDays(S.week, 4) && ['visit','prospect'].includes(c.kind)).length;
+    const cs = S.calls.filter(c => c.rep_id === rep && c.day >= S.week && c.day <= addDays(S.week, 4)).sort((a, b) => (a.day + (a.time_from || '')).localeCompare(b.day + (b.time_from || '')));
+    const n = cs.filter(c => ['visit','prospect'].includes(c.kind)).length;
     if(!n){ toast('Plan at least one customer visit first.', 'error'); return; }
-    if(await save('plans', { id:plan.id, status:'submitted', submitted_at:new Date().toISOString() })){ toast('Plan submitted: ' + n + ' visits for the week.', 'success'); shell(); }
+    if(cs.some(c => CONF[c.id])){ toast('Resolve the double-booked calls before you submit the plan.', 'error'); return; }
+    const purs = {}; cs.forEach(c => { if(c.purpose) purs[c.id] = c.purpose; }); const cl = await smClean(purs, Object.keys(purs));
+    for(const c of cs){ if(cl[c.id] && cl[c.id] !== c.purpose){ await save('calls', { id:c.id, purpose:cl[c.id] }); } }
+    if(!(await save('plans', { id:plan.id, status:'submitted', submitted_at:new Date().toISOString() }))) return;
+    const rp = pById(rep), who = rp ? rp.full_name : 'A representative', to = planRecipients();
+    const body = who + ' has submitted the call plan for the week of ' + dLabel(S.week) + ': ' + n + ' customer visits and ' + (cs.length - n) + ' other calls.\n\n' + S.calls.filter(c => c.rep_id === rep && c.day >= S.week && c.day <= addDays(S.week, 4)).sort((a, b) => (a.day + (a.time_from || '')).localeCompare(b.day + (b.time_from || ''))).map(lineOf).join('\n') + '\n\nOpen Sales Management, My Week, to review it and add any question or instruction to a call.';
+    const r = await smNotify(to, who + ' submitted the call plan for the week of ' + dLabel(S.week), body);
+    const names = to.filter(u => u !== (STATE.user && STATE.user.id)).map(nameOfUser);
+    toast('Plan submitted: ' + n + ' visits for the week.' + (r.sent && r.sent.length ? ' Notified: ' + names.join(', ') + '.' : r.none ? '' : ' The notification email could not be sent.'), r.failed && r.failed.length && !(r.sent && r.sent.length) ? 'error' : 'success'); shell();
   };
   window.smSuggest = async () => {
     const rep = oneRep(), c = tg(rep), today = T(); const plan = await ensurePlan(rep, S.week); if(!plan) return;
@@ -57975,7 +58095,7 @@ W.asset_watchman.ask = 'Can you show a client how the condition of their equipme
     const due = S.accounts.filter(a => a.rep_id === rep && ['active','dormant','prospect'].includes(a.status) && !have.has(a.id)).map(a => { const lv = lastVisit(a.id), ds = lv ? Math.round((new Date(ref) - new Date(lv)) / 864e5) : 9999, f = tg(a.rep_id).freq[a.tier] || tg(a.rep_id).freq.C; return { a, score:ds / f }; }).filter(x => x.score >= 0.15).sort((x, y) => (y.score >= 0.7) - (x.score >= 0.7) || 'ABCP'.indexOf(x.a.tier) - 'ABCP'.indexOf(y.a.tier) || y.score - x.score);
     const cap = Math.ceil(c.visitsWeek / 5); let made = 0;
     const slotUse = {}; S.calls.filter(x => x.rep_id === rep && x.day >= days[0] && x.day <= days[4]).forEach(x => { slotUse[x.day] = (slotUse[x.day] || 0) + 1; });
-    for(const x of due){ if(made >= c.visitsWeek) break; const d = days.find(d => (slotUse[d] || 0) < Math.min(cap, SLOTS.length)); if(!d) break; const s = SLOTS[slotUse[d] || 0];
+    for(const x of due){ if(made >= c.visitsWeek) break; const d = days.find(d => (slotUse[d] || 0) < Math.min(cap, SLOTS.length)); if(!d) break; const s = SLOTS.find(sl => !clash(rep, d, sl[0], sl[1], null).length); if(!s){ slotUse[d] = 99; continue; }
       await save('calls', { rep_id:rep, plan_id:plan.id, account_id:x.a.id, customer_name:x.a.customer_name, day:d, time_from:s[0], time_to:s[1], kind:x.a.tier === 'P' || x.a.status === 'prospect' ? 'prospect' : 'visit', purpose:(x.a.tier === 'P' ? 'Prospect' : x.a.tier + ' account') + ', ' + (lastVisit(x.a.id) ? 'last visit ' + fmtDate(lastVisit(x.a.id)) : 'not yet visited'), planned:true, status:'planned' }); slotUse[d] = (slotUse[d] || 0) + 1; made++; }
     toast(made ? made + ' calls suggested from the accounts that are due. Adjust them as needed.' : 'Every account is up to date for this week.', 'success'); shell();
   };
@@ -58022,9 +58142,11 @@ W.asset_watchman.ask = 'Can you show a client how the condition of their equipme
   /* ---------- pipeline ---------- */
   function vPipe(){
     const rs = scopeReps(), l = S.opps.filter(o => rs.includes(o.rep_id));
-    const col = ([k, lab]) => { const o = l.filter(x => x.stage === k).sort((a, b) => num(b.value) - num(a.value)); return `<div class="sm-day" style="background:#F7F9FC;"><div style="display:flex;justify-content:space-between;"><b>${lab}</b><span style="color:#7A8499;font-size:12px;">${o.length} · ${money(o.reduce((s, x) => s + num(x.value), 0))}</span></div>${o.map(x => `<div class="sm-call" style="cursor:pointer;border-color:${x.is_new ? '#EF6C00' : '#2E5AA8'};" onclick="smOppEdit('${x.id}')"><b>${E(x.title)}</b><div>${E(x.customer_name || '')} · ${money(x.value)}</div><div style="color:#7A8499;">${E(prodName(x.product_id))}${x.is_new ? ' · new business' : ''}${isMgr() ? ' · ' + E(pName(x.rep_id)) : ''}</div></div>`).join('')}</div>`; };
+    const col = ([k, lab]) => { const o = l.filter(x => x.stage === k).sort((a, b) => num(b.value) - num(a.value)); return `<div class="sm-day" style="background:#F7F9FC;"><div style="display:flex;justify-content:space-between;"><b>${lab}</b><span style="color:#7A8499;font-size:12px;">${o.length} · ${money(o.reduce((s, x) => s + num(x.value), 0))}</span></div>${o.map(x => `<div class="sm-call" style="cursor:pointer;border-color:${x.is_new ? '#EF6C00' : '#2E5AA8'};" onclick="smOppEdit('${x.id}')"><b>${E(x.title)}</b><div>${E(x.customer_name || '')} · ${money(x.value)}</div><div style="color:#7A8499;">${E(prodName(x.product_id))}${x.is_new ? ' · new business' : ''}${isMgr() ? ' · ' + E(pName(x.rep_id)) : ''}</div>${x.stage === 'qualified' ? probPill(x.probability) : ''}</div>`).join('')}</div>`; };
     return `<div class="sm-bar"><button class="btn-primary" onclick="smOppEdit()">+ New opportunity</button><span style="font-size:12px;color:#7A8499;">Orange edge means new business. Moving a card to Quoted records the quotation date; Won and Lost record the close date.</span></div><div class="sm-grid" style="grid-template-columns:repeat(auto-fit,minmax(200px,1fr));">${STAGES.map(col).join('')}</div>`;
   }
+  const PROB = { high:['High probability', '#1B8E3E'], medium:['Medium probability', '#EF6C00'], low:['Low probability', '#B21616'] };
+  const probPill = v => PROB[v] ? `<div><span class="sm-pill" style="background:${PROB[v][1]};">${PROB[v][0]}</span></div>` : '<div><span class="sm-pill" style="background:#9AA5B8;">Rate probability</span></div>';
   window.smOppEdit = id => {
     const rep = oneRep() || (id && S.opps.find(x => x.id === id).rep_id) || (myP() && myP().id); if(!rep){ toast('Choose a representative first.', 'error'); return; }
     const o = id ? S.opps.find(x => x.id === id) : { stage:'lead', value:0, rep_id:rep };
@@ -58036,6 +58158,7 @@ W.asset_watchman.ask = 'Can you show a client how the condition of their equipme
       <div class="field"><label>Value (Rand)</label><input id="sm-o-val" type="number" min="0" value="${num(o.value)}"></div>
       <div class="field"><label>Expected GP %</label><input id="sm-o-gp" type="number" min="0" max="100" value="${o.gp_pct == null ? '' : o.gp_pct}"></div>
       <div class="field"><label>Stage</label><select id="sm-o-stage">${STAGES.map(([k, l]) => `<option value="${k}" ${o.stage === k ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
+      <div class="field"><label>Probability of winning (required once Qualified)</label><select id="sm-o-prob"><option value="">Not rated</option>${Object.keys(PROB).map(k => `<option value="${k}" ${o.probability === k ? 'selected' : ''}>${PROB[k][0]}</option>`).join('')}</select></div>
       <div class="field"><label>Expected close</label><input id="sm-o-exp" type="date" value="${E(o.expected_close || '')}"></div>
       <div class="field"><label>Quote number</label><input id="sm-o-qn" value="${E(o.quote_no || '')}"></div>
       <div class="field"><label>New business?</label><select id="sm-o-new"><option value="no">No, existing customer work</option><option value="yes" ${o.is_new ? 'selected' : ''}>Yes, new customer or new product</option></select></div>
@@ -58045,8 +58168,9 @@ W.asset_watchman.ask = 'Can you show a client how the condition of their equipme
   window.smOppPick = () => { const a = S.accounts.find(x => x.id === document.getElementById('sm-o-acc').value); if(a) document.getElementById('sm-o-name').value = a.customer_name; };
   window.smOppSave = async (id, rep) => {
     const g = k => document.getElementById('sm-o-' + k).value; if(!g('title').trim()){ toast('Describe the opportunity.', 'error'); return; }
-    const old = id ? S.opps.find(x => x.id === id) : null, st = g('stage'), t = T();
-    const row = { rep_id:rep, account_id:g('acc') || null, customer_name:g('name').trim() || null, title:g('title').trim(), product_id:g('prod') || null, value:num(g('val')), gp_pct:g('gp') === '' ? null : num(g('gp')), stage:st, expected_close:g('exp') || null, quote_no:g('qn').trim() || null, is_new:g('new') === 'yes', lost_reason:st === 'lost' ? g('notes').trim() : null, notes:st === 'lost' ? null : g('notes').trim() || null };
+    if(g('stage') === 'qualified' && !g('prob')){ toast('Rate a qualified opportunity as High, Medium or Low probability.', 'error'); return; }
+    const cln = await smClean({ title:g('title'), notes:g('notes') }, ['title']), old = id ? S.opps.find(x => x.id === id) : null, st = g('stage'), t = T();
+    const row = { rep_id:rep, account_id:g('acc') || null, customer_name:g('name').trim() || null, title:cln.title.trim(), probability:g('prob') || null, product_id:g('prod') || null, value:num(g('val')), gp_pct:g('gp') === '' ? null : num(g('gp')), stage:st, expected_close:g('exp') || null, quote_no:g('qn').trim() || null, is_new:g('new') === 'yes', lost_reason:st === 'lost' ? cln.notes.trim() : null, notes:st === 'lost' ? null : cln.notes.trim() || null };
     if(['quoted','negotiation','won'].includes(st) && !(old && old.quoted_date)) row.quoted_date = t;
     if(['won','lost'].includes(st) && !(old && old.closed_date && ['won','lost'].includes(old.stage))) row.closed_date = t;
     if(!['won','lost'].includes(st)) row.closed_date = null;
@@ -58237,7 +58361,13 @@ W.asset_watchman.ask = 'Can you show a client how the condition of their equipme
     if(await saveCfg(c)){ toast('Saved.', 'success'); shell(); }
   };
   const vSetBase = vSet;
-  vSet = function(){ if(!canSet()) return '<div class="sm-card">Settings can be opened only by the named administrators.</div>'; return vReqBox() + vSetBase() + vPerRep() + vAdmins(); };
+  vSet = function(){ if(!canSet()) return '<div class="sm-card">Settings can be opened only by the named administrators.</div>'; return vReqBox() + vSetBase() + vPerRep() + vAdmins() + vNotify(); };
+  function vNotify(){
+    const named = arr(cfg().planNotify), ms = arr(STATE.members).filter(x => x.user_id && x.status !== 'removed' && MGR_ROLES.includes(x.role));
+    return `<div class="sm-card"><h3>Who is emailed when a plan is submitted</h3><p style="font-size:12.5px;color:#7A8499;margin:0 0 8px;">Tick the people who receive an email each time a representative submits a weekly plan. If nobody is ticked, every Administrator and Manager is emailed.</p>
+      <div style="display:flex;flex-wrap:wrap;gap:6px 18px;">${ms.map(m => `<label style="font-size:13px;"><input type="checkbox" class="sm-pn" value="${m.user_id}" ${named.includes(m.user_id) ? 'checked' : ''}> ${E(nameOfUser(m.user_id))} (${E(m.role)})</label>`).join('')}</div><div class="sm-bar" style="margin-top:8px;"><button class="btn-primary" onclick="smPnSave()">Save</button></div></div>`;
+  }
+  window.smPnSave = async () => { if(!canSet()) return; const c = JSON.parse(JSON.stringify((S.cfgRow && S.cfgRow.config) || {})); c.planNotify = [...document.querySelectorAll('.sm-pn:checked')].map(e => e.value); if(await saveCfg(c)){ toast('Saved.', 'success'); shell(); } };
 
   /* representative: read-only view of own settings, and amendment requests */
   function vMine(){
