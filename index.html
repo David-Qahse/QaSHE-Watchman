@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<meta name="wm-release" content="R96 2026-12-07"><meta charset="UTF-8">
+<meta name="wm-release" content="R97 2026-12-07"><meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>QaSHE Watchman</title>
 <link rel="manifest" href="manifest.json">
@@ -57300,6 +57300,7 @@ W.asset_watchman.ask = 'Can you show a client how the condition of their equipme
     ['R94','2026-12-07','Document Management: one register layout and one View Document pop-up','Every register (A1, A2, B1, B2 and each department) now has the same columns and the same buttons: View Document, History and Request update. Live Watchman documents can also have an update requested. View Document on a historical document opens the same style pop-up with View as PDF and Print as PDF, and administrators keep the native download and Delete with justification.',['documents'],LIVE],
     ['R95','2026-12-07','Sales Management: representative choice on phones, clearer planned visits','On a phone the representative is chosen with large buttons instead of a drop-down, and the drop-down no longer triggers zoom. The Planned Against Actual Visits table now shows phone and other calls and the total of all calls, with a note that visits count customer and prospect visits only.',['sales'],LIVE],
     ['R96','2026-12-07','Disciplinary Action: notice, minutes and outcome as PDF','The Notice of Disciplinary Hearing, the hearing minutes, the outcome and the full case file can each be viewed as a PDF, printed as a PDF, downloaded or shared on WhatsApp, with an acknowledgement of receipt for the employee to sign. A manual or WhatsApp issue can be recorded on the case timeline and moves the case to Notice issued.',['disciplinary'],LIVE],
+    ['R97','2026-12-07','Sales Management: representative list restored for managers','Managers who have Sales Management but not the Personnel module saw an empty representative list and a blank module. Watchman now reads the sales representatives through a narrow, secure list that exposes only the representatives set up in Sales Management, and shows a clear message if none can be listed. Run the Release 97 SQL.',['sales'],LIVE],
     ['R72','2026-11-27','Interactive training video player','Internal training videos now play in a player with chapters, speed control and watched-percentage tracking; completion unlocks after the video has been watched and the percentage is recorded with the comment.',['training'],LIVE],
     ['R73','2026-11-27','Release a document with a recorded justification','The platform developer, or an administrator the developer has authorised, can release any new document (including job descriptions and KPI and appraisal documents) without the standard review and approval. They are recorded as the reviewer and the approver, the reason is kept permanently, and a bypass register shows every such release to an auditor.',['documents','personnel'],LIVE],
     ['R74','2026-11-28','Open straight from the email','Links in document, task and reminder emails now open the item itself. Reviewers and approvers get a Document Review page with every section, a comment or recommended change box under each, and Submit (the other parties are emailed your recommendations). Tasks open on a page where you set the status, add a progress note and comment. Reminder digests link to each item.',['documents','tasks'],LIVE],
@@ -57827,8 +57828,8 @@ W.asset_watchman.ask = 'Can you show a client how the condition of their equipme
   const arr = x => Array.isArray(x) ? x : [];
   const num = x => { const n = Number(x); return isFinite(n) ? n : 0; };
   const isMgr = () => ['admin','manager'].includes(STATE.myRole) || !!(STATE.profile && STATE.profile.is_platform_staff);
-  const myP = () => arr(STATE.personnel).find(p => p.linked_profile_id === (STATE.user && STATE.user.id)) || (window.__SM && window.__SM.me) || null;
-  const pById = id => arr(STATE.personnel).find(p => p.id === id) || (window.__SM && window.__SM.me && window.__SM.me.id === id ? window.__SM.me : null);
+  const myP = () => arr(STATE.personnel).find(p => p.linked_profile_id === (STATE.user && STATE.user.id)) || (window.__SM && window.__SM.me) || (window.__SM && arr(window.__SM.dir).find(p => p.linked_profile_id === (STATE.user && STATE.user.id))) || null;
+  const pById = id => arr(STATE.personnel).find(p => p.id === id) || (window.__SM && window.__SM.me && window.__SM.me.id === id ? window.__SM.me : null) || (window.__SM && arr(window.__SM.dir).find(p => p.id === id)) || null;
   const pName = id => { const p = pById(id); return p ? p.full_name : 'Unassigned'; };
   const off = () => !(STATE.org && STATE.org._salesOn);
   const T = () => todayISO();
@@ -57876,6 +57877,7 @@ W.asset_watchman.ask = 'Can you show a client how the condition of their equipme
       let cfgRow = null;
       if(isMgr()){ const st = await get('sm_settings'); cfgRow = st[0] || null; }
       else { let ok = false; try{ const r = await STATE.supabase.rpc('sm_my_config', { p_org:o }); if(!r.error && r.data){ cfgRow = { organisation_id:o, config:r.data }; ok = true; } }catch(e){} if(!ok){ const st = await get('sm_settings'); cfgRow = st[0] || null; } }
+      S.dir = []; try{ const r = await STATE.supabase.rpc('sm_rep_directory', { p_org:o }); if(!r.error) S.dir = arr(r.data).map(x => Object.assign({}, x, { full_name:(typeof wmCap === 'function' ? wmCap(x.full_name) : x.full_name) })); }catch(e){}
       if(!isMgr()){ S.me = null; try{ const r = await STATE.supabase.rpc('sm_my_people'); if(!r.error && arr(r.data).length) S.me = { id:r.data[0].id, full_name:r.data[0].full_name, linked_profile_id:STATE.user && STATE.user.id }; }catch(e){} }
       S.cfgRow = cfgRow; keys.forEach((k, i) => { S[k] = rest[i]; }); S.loaded = true;
     }catch(e){ S.broken = (e && e.message) || 'unknown'; S.loaded = false; }
@@ -58025,6 +58027,7 @@ W.asset_watchman.ask = 'Can you show a client how the condition of their equipme
     const per = ['dash','bud','acct','mrep'].includes(S.tab) ? `<button class="btn-small" onclick="smMonth(-1)">&larr;</button><b style="min-width:130px;text-align:center;">${E(mLabel(S.period))}</b><button class="btn-small" onclick="smMonth(1)">&rarr;</button>` : '';
     r.innerHTML = `<div class="sm-bar">${repOpts}<span style="flex:1"></span>${per}</div><div class="sm-tabs">${tabs.map(([k, l]) => `<button class="sm-tab ${S.tab === k ? 'on' : ''}" onclick="smSet('tab','${k}')">${l}</button>`).join('')}</div><div id="sm-body"></div>`;
     const b = document.getElementById('sm-body'); const f = { dash:vDash, week:vWeek, acc:vAcc, pipe:vPipe, bud:vBud, rep:vRep, mrep:vMonth, acct:vAcct, mine:vMine, set:vSet }[S.tab] || vDash; b.innerHTML = f();
+    if(mgr && S.loaded && !reps().length) b.insertAdjacentHTML('afterbegin', '<div style="background:#FFF4E5;border:1px solid #F0C070;border-radius:10px;padding:12px 14px;margin-bottom:12px;font-size:13.5px;"><b>No sales representatives could be listed.</b> Either none have been set up in Sales Management settings, or your sign-in cannot read their names. Ask your Administrator to check, or contact QaSHE Watchman support.</div>');
   }
   window.smSet = (k, v) => { S[k] = v; shell(); };
   window.smMonth = n => { S.period = addMonths(S.period, n); shell(); };
