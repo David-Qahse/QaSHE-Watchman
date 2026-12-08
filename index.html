@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<meta name="wm-release" content="R98 2026-12-07"><meta charset="UTF-8">
+<meta name="wm-release" content="R99 2026-12-08"><meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>QaSHE Watchman</title>
 <link rel="manifest" href="manifest.json">
@@ -57302,6 +57302,7 @@ W.asset_watchman.ask = 'Can you show a client how the condition of their equipme
     ['R96','2026-12-07','Disciplinary Action: notice, minutes and outcome as PDF','The Notice of Disciplinary Hearing, the hearing minutes, the outcome and the full case file can each be viewed as a PDF, printed as a PDF, downloaded or shared on WhatsApp, with an acknowledgement of receipt for the employee to sign. A manual or WhatsApp issue can be recorded on the case timeline and moves the case to Notice issued.',['disciplinary'],LIVE],
     ['R97','2026-12-07','Sales Management: representative list restored for managers','Managers who have Sales Management but not the Personnel module saw an empty representative list and a blank module. Watchman now reads the sales representatives through a narrow, secure list that exposes only the representatives set up in Sales Management, and shows a clear message if none can be listed. Run the Release 97 SQL.',['sales'],LIVE],
     ['R98','2026-12-07','Sales Management: daily planned call totals','Weekly Planning now shows the total number of calls planned on every day, in each day column and in a Total calls planned column with a breakdown by type and a week total, so a day with four calls shows four. Planned visits keep counting customer and prospect visits only, which is what the visit target measures.',['sales'],LIVE],
+    ['R99','2026-12-08','Training: upload of proof restored on every training record','The upload button for certificates and proof of attendance had disappeared from training records that are marked internal (including older records captured before the internal and external split). Every training record now has a Supporting documents and proof of attendance section where documents can be uploaded and viewed.',['training'],LIVE],
     ['R72','2026-11-27','Interactive training video player','Internal training videos now play in a player with chapters, speed control and watched-percentage tracking; completion unlocks after the video has been watched and the percentage is recorded with the comment.',['training'],LIVE],
     ['R73','2026-11-27','Release a document with a recorded justification','The platform developer, or an administrator the developer has authorised, can release any new document (including job descriptions and KPI and appraisal documents) without the standard review and approval. They are recorded as the reviewer and the approver, the reason is kept permanently, and a bypass register shows every such release to an auditor.',['documents','personnel'],LIVE],
     ['R74','2026-11-28','Open straight from the email','Links in document, task and reminder emails now open the item itself. Reviewers and approvers get a Document Review page with every section, a comment or recommended change box under each, and Submit (the other parties are emailed your recommendations). Tasks open on a page where you set the status, add a progress note and comment. Reminder digests link to each item.',['documents','tasks'],LIVE],
@@ -57716,7 +57717,7 @@ W.asset_watchman.ask = 'Can you show a client how the condition of their equipme
     const done = isDone(t), prog = inProg(t), mgr = isMgr();
     const mat = await materialHtml(t, c);
     let evHtml = '', evCount = 0;
-    if(ext){ const r = await loadEvidence('training_record', t.id); evCount = r.files.length; evHtml = renderEvidenceSection('training_record', t.id, r.files); }
+    { try{ const r = await loadEvidence('training_record', t.id); evCount = r.files.length; evHtml = renderEvidenceSection('training_record', t.id, r.files); }catch(e){ evHtml = '<p style="font-size:12.5px;color:#B00020;">Could not load the documents for this record. Refresh and try again.</p>'; } }
     let side = '';
     if(t.status === 'cancelled') side = '<p style="color:#777;">This training was cancelled.</p>';
     else if(done){
@@ -57748,7 +57749,7 @@ W.asset_watchman.ask = 'Can you show a client how the condition of their equipme
         <button class="btn-primary" style="width:100%;" onclick="wmTrExternalClose('${t.id}')">Validate and close out</button>` : ''}`;
     }
     pg.innerHTML = `<div class="tp-top"><button class="btn-small" onclick="wmTrClose()">&larr; Back to the Training register</button><div style="flex:1;min-width:200px;"><div class="mono" style="font-size:11px;color:#999;">${E(t.ref_code)} · ${ext ? 'External training' : 'Internal training'}${c ? ' · ' + E(c.ref_code || '') : ''}</div><div style="font-size:19px;font-weight:700;">${E(t.training_required)}</div></div>${pill(t.status)}${mgr ? `<button class="btn-small" onclick="wmTrClose();openTrainingDetail('${t.id}')" title="Edit dates and status the classic way">Edit details</button>` : ''}</div>
-      <div class="tp-wrap"><div><div class="tp-card" style="margin-bottom:18px;"><h3>${ext ? 'Provider and proof of attendance' : 'Training material'}</h3>${ext ? evHtml : mat}</div>
+      <div class="tp-wrap"><div><div class="tp-card" style="margin-bottom:18px;"><h3>${ext ? 'Provider and proof of attendance' : 'Training material'}</h3>${ext ? evHtml : mat}</div>${ext ? '' : `<div class="tp-card" style="margin-bottom:18px;"><h3>Supporting documents and proof of attendance</h3><p style="font-size:12.5px;color:#666;margin:0 0 8px;">Attach certificates, attendance registers, photographs or any other proof for this training record.</p>${evHtml}</div>`}
         <div class="tp-card"><h3>Details</h3><div class="tp-kv"><b>Person</b><span>${E(p ? p.full_name : '—')}${p && p.ref_code ? ' · ' + E(p.ref_code) : ''}</span><b>Due</b><span>${fmtDate(t.due_date)}</span><b>${ext ? 'Provider' : 'Trainer'}</b><span>${E(ext ? (t.external_provider_name || '—') : (trainer ? trainer.full_name : '—'))}</span>${c && c.duration_minutes ? `<b>Expected time</b><span>${c.duration_minutes} min</span>` : ''}<b>Status</b><span>${label(t.status)}</span></div></div></div>
         <div class="tp-card"><h3>${done ? 'Record of completion' : ext ? 'Close out' : 'Your session'}</h3>${side}</div></div>`;
     if(prog && !done){ const el = () => document.getElementById('tp-timer'); const tick = () => { const e = el(); if(!e){ clearInterval(tickT); return; } const s = Math.max(0, Math.floor((Date.now() - new Date(t.started_at)) / 1000)); e.textContent = [Math.floor(s / 3600), Math.floor(s % 3600 / 60), s % 60].map(x => String(x).padStart(2, '0')).join(':'); }; tick(); tickT = setInterval(tick, 1000); }
