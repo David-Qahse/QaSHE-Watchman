@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<meta name="wm-release" content="R99 2026-12-08"><meta charset="UTF-8">
+<meta name="wm-release" content="R100 2026-12-08"><meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>QaSHE Watchman</title>
 <link rel="manifest" href="manifest.json">
@@ -57303,6 +57303,7 @@ W.asset_watchman.ask = 'Can you show a client how the condition of their equipme
     ['R97','2026-12-07','Sales Management: representative list restored for managers','Managers who have Sales Management but not the Personnel module saw an empty representative list and a blank module. Watchman now reads the sales representatives through a narrow, secure list that exposes only the representatives set up in Sales Management, and shows a clear message if none can be listed. Run the Release 97 SQL.',['sales'],LIVE],
     ['R98','2026-12-07','Sales Management: daily planned call totals','Weekly Planning now shows the total number of calls planned on every day, in each day column and in a Total calls planned column with a breakdown by type and a week total, so a day with four calls shows four. Planned visits keep counting customer and prospect visits only, which is what the visit target measures.',['sales'],LIVE],
     ['R99','2026-12-08','Training: upload of proof restored on every training record','The upload button for certificates and proof of attendance had disappeared from training records that are marked internal (including older records captured before the internal and external split). Every training record now has a Supporting documents and proof of attendance section where documents can be uploaded and viewed.',['training'],LIVE],
+    ['R100','2026-12-08','Assets: equipment groups for fire fighting equipment and first aid boxes','Fire fighting equipment, first aid boxes and similar multiple-item equipment are now loaded as one group, with one line in the Assets register. Each group has its own register sectioned by type, an item page with photo, one generic QR code, and a single inspection that lists every item and forces each to be inspected. Every deviation raises a nonconformance that is linked to the inspection report. Register and report can be viewed or printed as PDF. Run the Release 100 SQL.',['assets'],LIVE],
     ['R72','2026-11-27','Interactive training video player','Internal training videos now play in a player with chapters, speed control and watched-percentage tracking; completion unlocks after the video has been watched and the percentage is recorded with the comment.',['training'],LIVE],
     ['R73','2026-11-27','Release a document with a recorded justification','The platform developer, or an administrator the developer has authorised, can release any new document (including job descriptions and KPI and appraisal documents) without the standard review and approval. They are recorded as the reviewer and the approver, the reason is kept permanently, and a bypass register shows every such release to an auditor.',['documents','personnel'],LIVE],
     ['R74','2026-11-28','Open straight from the email','Links in document, task and reminder emails now open the item itself. Reviewers and approvers get a Document Review page with every section, a comment or recommended change box under each, and Submit (the other parties are emailed your recommendations). Tasks open on a page where you set the status, add a progress note and comment. Reminder digests link to each item.',['documents','tasks'],LIVE],
@@ -61069,6 +61070,298 @@ W.asset_watchman.ask = 'Can you show a client how the condition of their equipme
   /* processes: people who cannot edit the flowchart can still send a request */
   { const o = window.processRequestUpdate;
     if(o) window.processRequestUpdate = function(id){ if(typeof canEditFlowchart === 'function' && canEditFlowchart()) return o.apply(this, arguments); const r = (window.wmMrRows ? window.wmMrRows() : []).find(z => z.kind === 'p' && String(z.id) === String(id)); if(r) return window.wmLiveRequest('p', id); return o.apply(this, arguments); }; }
+})();
+
+
+/* ===== R100: Asset groups: Fire Fighting Equipment, First Aid Boxes and similar. One register line per group, group QR, forced full inspection, linked nonconformances, reports ===== */
+(function(){
+  const E = s => escapeHtml(s == null ? '' : String(s)), arr = a => Array.isArray(a) ? a : [];
+  const KIND = { fire:'Fire Fighting Equipment', first_aid:'First Aid Boxes', other:'Equipment group' };
+  const FREQ = { weekly:'Weekly', monthly:'Monthly', quarterly:'Quarterly', six_monthly:'Every six months', annually:'Annually' };
+  const TYPES = {
+    fire: ['Hose reel', 'Fire hydrant', 'CO2 extinguisher', 'DCP extinguisher', 'Water extinguisher', 'Foam extinguisher', 'Fire blanket', 'Fire alarm call point'],
+    first_aid: ['First aid box', 'Vehicle first aid kit', 'Eye wash station'],
+    other: []
+  };
+  const PREFIX = { 'Hose reel':'HR', 'Fire hydrant':'HY', 'CO2 extinguisher':'CO2', 'DCP extinguisher':'DCP', 'Water extinguisher':'WE', 'Foam extinguisher':'FE', 'Fire blanket':'FB', 'Fire alarm call point':'CP', 'First aid box':'FAB', 'Vehicle first aid kit':'VK', 'Eye wash station':'EW' };
+  const EXT = ['CO2 extinguisher', 'DCP extinguisher', 'Water extinguisher', 'Foam extinguisher'];
+  const DEF = {
+    fire: {
+      '*': [['Equipment is in its designated location and visible'], ['Access is clear and unobstructed'], ['Signage is displayed and visible'], ['No visible damage, corrosion or leaks'], ['Service or inspection tag is in date', 'expiry']],
+      'Hose reel': [['Hose is free of cracks, kinks and leaks'], ['Nozzle is present and operates'], ['Water supply valve operates'], ['Reel swings and unwinds freely']],
+      'Fire hydrant': [['Cap and spindle are undamaged'], ['Valve operates freely'], ['Hose and coupling are present in the cabinet']],
+      'Fire blanket': [['Container is intact and sealed'], ['Pull tapes are accessible'], ['Blanket has not been used or damaged']],
+      'Fire alarm call point': [['Cover or glass is intact'], ['Not obstructed and clearly marked']]
+    },
+    first_aid: {
+      'First aid box': [['Green cross signage is displayed'], ['First aider is identified and their name is displayed'], ['Box is in good condition, clean and dry'], ['Box is accessible and not locked'], ['Contents checklist is in the box'],
+        ['Guidance notes or first aid instructions'], ['Wound cleaner or antiseptic', 'expiry'], ['Assorted adhesive dressings'], ['Adhesive tape'], ['Cotton wool for padding'], ['Scissors'], ['Safety pins'], ['Triangular bandages'], ['Roller bandages'], ['Sterile gauze or wound dressings', 'expiry'], ['Disposable gloves'], ['CPR face shield or mouth piece'], ['Eye pads or eye wash', 'expiry'], ['Burn dressing or gel', 'expiry']],
+      'Vehicle first aid kit': [['Kit is secured and accessible'], ['Contents are complete'], ['Contents are in date', 'expiry']],
+      'Eye wash station': [['Station is accessible and signed'], ['Solution is in date', 'expiry'], ['Station is clean and operates']]
+    }
+  };
+  EXT.forEach(t => { DEF.fire[t] = [['Pressure gauge is in the green zone, or weight is within limits'], ['Safety pin and tamper seal are intact'], ['Hose and nozzle are undamaged'], ['Mounted correctly at the right height or on a bracket']]; });
+  { const st = document.createElement('style'); st.textContent = '#ag-ov table select{padding:6px 22px 6px 6px!important;font-size:12.5px!important;width:80px!important;min-width:0!important}#ag-ov table input[type=date]{padding:4px!important}#ag-ov table td,#ag-ov table th{padding:8px 6px}'; document.head.appendChild(st); }
+  const S = window.__AG = { loaded:false, groups:[], items:[], checks:[], insps:[], results:[] };
+  const canSetup = () => ['admin', 'manager', 'contributor'].includes(STATE.myRole);
+  const url = g => window.location.origin + window.location.pathname + '?ag=' + g.qr_token;
+  const gById = id => S.groups.find(g => g.id === id), iById = id => S.items.find(i => i.id === id);
+  const today = () => (typeof todayISO === 'function' ? todayISO() : new Date().toISOString().slice(0, 10));
+
+  async function agLoad(){
+    if(!STATE.org || !STATE.supabase) return;
+    const o = STATE.org.id, q = async (t, f) => { try{ const r = await f(STATE.supabase.from(t).select('*').eq('organisation_id', o)); return r.error ? null : (r.data || []); }catch(e){ return null; } };
+    const [g, i, c, n] = await Promise.all([q('asset_groups', x => x.order('created_at')), q('asset_group_items', x => x.order('item_ref').limit(5000)), q('asset_group_checks', x => x.order('sort_order').limit(5000)), q('asset_group_inspections', x => x.order('inspection_date', { ascending:false }).order('created_at', { ascending:false }).limit(500))]);
+    S.missing = g == null; S.groups = g || []; S.items = i || []; S.checks = c || []; S.insps = n || [];
+    const latest = S.groups.map(x => S.insps.find(y => y.group_id === x.id)).filter(Boolean).map(x => x.id);
+    S.results = []; if(latest.length){ try{ const r = await STATE.supabase.from('asset_group_item_results').select('*').in('inspection_id', latest).limit(5000); S.results = r.data || []; }catch(e){} }
+    S.loaded = true;
+  }
+  const latestInsp = gid => S.insps.find(x => x.group_id === gid);
+  const itemLast = id => { const li = S.insps.find(x => S.results.some(r => r.inspection_id === x.id && r.item_id === id)); return li ? S.results.find(r => r.inspection_id === li.id && r.item_id === id) : null; };
+  const statusPill = r => !r ? '<span style="color:#888;">Not yet inspected</span>' : r.status === 'compliant' ? '<b style="color:#1B8E3E;">Compliant</b>' : '<b style="color:#D50000;">Non-compliant</b>';
+  const pct = v => v == null ? '—' : Math.round(Number(v)) + '%';
+  const checksFor = (gid, type) => S.checks.filter(c => c.group_id === gid && c.active && (c.item_type === '*' || c.item_type === type)).sort((a, b) => (a.item_type === '*' ? 0 : 1) - (b.item_type === '*' ? 0 : 1) || a.sort_order - b.sort_order);
+  const typesOf = gid => [...new Set(S.items.filter(i => i.group_id === gid && i.active).map(i => i.item_type))].sort();
+  const ncRef = id => { const n = arr(STATE.ncs || STATE.nonconformances).find(x => x.id === id); return n ? n.ref_code : null; };
+
+  /* ---------- assets page: the group panel ---------- */
+  function panel(){
+    const page = document.getElementById('asset-table-wrap'); if(!page) return;
+    const holder = page.closest('.panel') || page.parentElement;
+    let p = document.getElementById('ag-panel'); if(!p){ p = document.createElement('div'); p.id = 'ag-panel'; holder.parentElement.insertBefore(p, holder); }
+    const fs = document.getElementById('asset-filter-status'), tb = fs && fs.closest('.toolbar');
+    if(tb && !document.getElementById('ag-add-btn') && canSetup()){ const b = document.createElement('button'); b.id = 'ag-add-btn'; b.className = 'btn-small'; b.textContent = '+ Equipment group'; b.onclick = () => window.agNew(); const last = tb.querySelector('.btn-add'); if(last) last.parentElement.insertBefore(b, last); else tb.appendChild(b); }
+    if(S.missing){ p.innerHTML = ''; return; }
+    if(!S.groups.length){ p.innerHTML = canSetup() ? '<div style="background:#F6F7F9;border:1px dashed #C9CED8;border-radius:10px;padding:12px 14px;margin-bottom:12px;font-size:13px;"><b>Fire fighting equipment and first aid boxes:</b> load them as one group instead of one line each. Use <b>+ Equipment group</b>.</div>' : ''; return; }
+    p.innerHTML = `<div class="panel" style="padding:0;overflow:auto;margin-bottom:14px;"><table><tr><th>Ref</th><th>Equipment group</th><th>Items</th><th>Average status</th><th>Last inspection</th><th>Next inspection</th><th>Open</th></tr>${S.groups.map(g => { const li = latestInsp(g.id), n = S.items.filter(i => i.group_id === g.id && i.active).length, od = g.next_inspection_date && g.next_inspection_date < today(); const ap = li ? Number(li.average_pct) : null; const col = ap == null ? '#888' : ap >= 95 ? '#1B8E3E' : ap >= 80 ? '#EF6C00' : '#D50000';
+      return `<tr class="clickable" onclick="agOpen('${g.id}')"><td>${E(g.ref_code || '')}</td><td><b>${E(g.name)}</b><div style="font-size:12px;color:#777;">${E(KIND[g.kind] || '')}${g.location ? ' · ' + E(g.location) : ''}</div></td><td>${n}</td><td><b style="color:${col};">${pct(ap)}</b>${li && li.nc_count ? `<div style="font-size:12px;color:#D50000;">${li.nc_count} nonconformance${li.nc_count > 1 ? 's' : ''}</div>` : ''}</td><td>${g.last_inspection_date ? fmtDate(g.last_inspection_date) : '—'}</td><td style="${od ? 'color:#D50000;font-weight:700;' : ''}">${g.next_inspection_date ? fmtDate(g.next_inspection_date) : '—'}${od ? ' (overdue)' : ''}</td><td><button class="btn-small" onclick="event.stopPropagation();agOpen('${g.id}')">Open register</button></td></tr>`; }).join('')}</table></div>`;
+  }
+  window.agPanel = async function(){ try{ if(!S.loaded) await agLoad(); panel(); }catch(e){} };
+  { const _r = renderAssetsTable; renderAssetsTable = window.renderAssetsTable = function(){ const r = _r.apply(this, arguments); window.agPanel(); return r; }; }
+
+  /* ---------- overlays ---------- */
+  function ov(id, html, z){ let d = document.getElementById(id); if(d) d.remove(); d = document.createElement('div'); d.id = id; d.style.cssText = `position:fixed;inset:0;background:rgba(15,23,42,.55);z-index:${z || 9000};display:flex;align-items:flex-start;justify-content:center;padding:16px;overflow:auto;`; d.innerHTML = `<div style="background:#fff;border-radius:14px;width:100%;max-width:${id === 'ag-m' ? '560px' : '1180px'};padding:18px 20px;font-family:Arial,Helvetica,sans-serif;margin:auto;">${html}</div>`; document.body.appendChild(d); return d; }
+  const closeId = id => { const d = document.getElementById(id); if(d) d.remove(); };
+  window.agClose = id => closeId(id);
+
+  /* ---------- create a group ---------- */
+  window.agNew = function(){
+    if(!canSetup()) return;
+    ov('ag-m', `<h3 style="margin:0 0 10px;">New equipment group</h3><p style="font-size:12.5px;color:#555;margin:0 0 10px;">One line in the Assets register. All the items sit in the group's own register, sectioned by type, and share one QR code and one inspection.</p>
+      <div class="form-grid"><div class="field span3"><label>Group</label><select id="agn-kind" onchange="agnKind()"><option value="fire">Fire Fighting Equipment</option><option value="first_aid">First Aid Boxes</option><option value="other">Other equipment group</option></select></div>
+      <div class="field span3"><label>Name</label><input id="agn-name" value="Fire Fighting Equipment"></div>
+      <div class="field span3"><label>Site or area (optional)</label><input id="agn-loc" placeholder="e.g. Main factory and offices"></div>
+      <div class="field"><label>Inspect</label><select id="agn-freq">${Object.entries(FREQ).map(([k, v]) => `<option value="${k}" ${k === 'monthly' ? 'selected' : ''}>${v}</option>`).join('')}</select></div>
+      <div class="field span2"><label>Responsible person</label><select id="agn-resp"><option value="">Not set</option>${arr(STATE.personnel).map(p => `<option value="${p.id}">${E(p.full_name)}</option>`).join('')}</select></div></div>
+      <div class="form-actions"><button class="btn-cancel" onclick="agClose('ag-m')">Cancel</button><button class="btn-primary" onclick="agCreate()">Create group</button></div>`);
+  };
+  window.agnKind = () => { const k = document.getElementById('agn-kind').value, n = document.getElementById('agn-name'); if(['Fire Fighting Equipment', 'First Aid Boxes', 'Equipment group', ''].includes(n.value)) n.value = KIND[k]; };
+  window.agCreate = async function(){
+    const g = id => document.getElementById(id).value, kind = g('agn-kind'), name = g('agn-name').trim(); if(!name){ toast('Give the group a name.', 'error'); return; }
+    showLoader('Creating the group…');
+    try{
+      const ref = 'AG-' + String(S.groups.length + 1).padStart(3, '0');
+      const r = await STATE.supabase.from('asset_groups').insert({ organisation_id:STATE.org.id, kind, name, ref_code:ref, location:g('agn-loc').trim() || null, responsible_person_id:g('agn-resp') || null, inspection_frequency:g('agn-freq'), created_by:STATE.user.id }).select().single();
+      if(r.error) throw new Error(r.error.message + (/relation|does not exist/.test(r.error.message) ? ' (run the Release 100 SQL first)' : ''));
+      const rows = []; const d = DEF[kind] || {}; let so = 10;
+      Object.entries(d).forEach(([t, list]) => list.forEach(([text, k]) => rows.push({ organisation_id:STATE.org.id, group_id:r.data.id, item_type:t, check_text:text, kind:k || 'yesno', sort_order:so += 10 })));
+      if(rows.length){ const c = await STATE.supabase.from('asset_group_checks').insert(rows); if(c.error) toast('The group was created but the checkpoints could not be loaded: ' + c.error.message, 'error'); }
+      await agLoad(); panel(); closeId('ag-m'); toast(`${name} created. Add the equipment to its register.`, 'success'); agOpen(r.data.id);
+    }catch(e){ toast(e.message, 'error'); } finally { hideLoader(); }
+  };
+
+  /* ---------- the group register ---------- */
+  window.agOpen = async function(id){
+    if(!S.loaded) await agLoad(); const g = gById(id); if(!g) return;
+    const li = latestInsp(id), types = typesOf(id), items = S.items.filter(i => i.group_id === id && i.active), od = g.next_inspection_date && g.next_inspection_date < today();
+    const resp = g.responsible_person_id && personById(g.responsible_person_id);
+    const sect = types.map(t => `<h4 style="margin:16px 0 6px;">${E(t)} <span style="font-weight:400;color:#777;">(${items.filter(i => i.item_type === t).length})</span></h4><div style="overflow:auto;"><table><tr><th>Ref</th><th>Location</th><th>Serial / size</th><th>Service due</th><th>Last result</th><th>Compliance</th></tr>${items.filter(i => i.item_type === t).map(i => { const r = itemLast(i.id); return `<tr class="clickable" onclick="agItem('${i.id}')"><td><b>${E(i.item_ref)}</b></td><td>${E(i.location || '—')}</td><td>${E([i.serial_number, i.make_size].filter(Boolean).join(' · ') || '—')}</td><td style="${i.service_due && i.service_due < today() ? 'color:#D50000;font-weight:700;' : ''}">${i.service_due ? fmtDate(i.service_due) : '—'}</td><td>${statusPill(r)}${r && r.nonconformance_id ? ' <span style="font-size:12px;color:#D50000;">' + E(ncRef(r.nonconformance_id) || 'NC raised') + '</span>' : ''}</td><td>${r ? pct(r.pct) : '—'}</td></tr>`; }).join('')}</table></div>`).join('') || '<p style="color:#777;">No equipment loaded yet. Use Add equipment.</p>';
+    ov('ag-ov', `<div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:flex-start;"><div><h2 style="margin:0;">${E(g.name)}</h2><div style="font-size:12.5px;color:#666;">${E(g.ref_code || '')} · ${E(KIND[g.kind])} · inspect ${E((FREQ[g.inspection_frequency] || '').toLowerCase())}${resp ? ' · responsible: ' + E(resp.full_name) : ''}${g.location ? ' · ' + E(g.location) : ''}</div></div><button class="btn-small" onclick="agClose('ag-ov')">Close</button></div>
+      <div style="display:flex;gap:18px;flex-wrap:wrap;margin:12px 0;font-size:13px;"><div><div style="color:#777;font-size:11px;text-transform:uppercase;">Items</div><b style="font-size:20px;">${items.length}</b></div><div><div style="color:#777;font-size:11px;text-transform:uppercase;">Average status</div><b style="font-size:20px;">${li ? pct(li.average_pct) : '—'}</b></div><div><div style="color:#777;font-size:11px;text-transform:uppercase;">Last inspection</div><b>${g.last_inspection_date ? fmtDate(g.last_inspection_date) : 'None yet'}</b></div><div><div style="color:#777;font-size:11px;text-transform:uppercase;">Next due</div><b style="${od ? 'color:#D50000;' : ''}">${g.next_inspection_date ? fmtDate(g.next_inspection_date) : '—'}</b></div></div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:6px;"><button class="btn-primary" onclick="agInspect('${id}')" ${items.length ? '' : 'disabled'}>Inspect all equipment now</button>${canSetup() ? `<button class="btn-small" onclick="agAddItem('${id}')">+ Add equipment</button><button class="btn-small" onclick="agChecks('${id}')">Checkpoints</button>` : ''}<button class="btn-small" onclick="agQr('${id}')">QR code</button><button class="btn-small" onclick="agDocMenu('reg','${id}')">Register document…</button><button class="btn-small" onclick="agHistory('${id}')">Inspection history</button>${STATE.myRole === 'admin' ? `<button class="btn-small" onclick="agDelGroup('${id}')">Delete group</button>` : ''}</div>${sect}`);
+  };
+
+  /* ---------- add equipment ---------- */
+  window.agAddItem = function(gid){
+    const g = gById(gid); const known = [...new Set([...(TYPES[g.kind] || []), ...S.items.filter(i => i.group_id === gid).map(i => i.item_type)])];
+    ov('ag-m', `<h3 style="margin:0 0 10px;">Add equipment to ${E(g.name)}</h3><div class="form-grid"><div class="field span2"><label>Type</label><input id="agi-type" list="agi-types" value="${E(known[0] || '')}" placeholder="e.g. DCP extinguisher"><datalist id="agi-types">${known.map(t => `<option value="${E(t)}">`).join('')}</datalist></div>
+      <div class="field"><label>How many</label><input id="agi-n" type="number" min="1" max="50" value="1"></div><div class="field span2"><label>Location</label><input id="agi-loc" placeholder="e.g. Workshop north wall"></div><div class="field"><label>Size / make</label><input id="agi-size" placeholder="e.g. 9 kg"></div>
+      <div class="field"><label>Service due</label><input id="agi-due" type="date"></div><div class="field span2"><label>Serial number (single item)</label><input id="agi-sn"></div></div><p style="font-size:12px;color:#777;">When you add several at once they share the location and size, and are numbered automatically. Edit each one afterwards.</p>
+      <div class="form-actions"><button class="btn-cancel" onclick="agClose('ag-m')">Cancel</button><button class="btn-primary" onclick="agSaveItems('${gid}')">Add</button></div>`);
+  };
+  window.agSaveItems = async function(gid){
+    const g = k => document.getElementById(k).value.trim(), type = g('agi-type'), n = Math.max(1, Math.min(50, parseInt(g('agi-n')) || 1)); if(!type){ toast('Choose the type.', 'error'); return; }
+    const pre = PREFIX[type] || type.split(/\s+/).map(w => w[0]).join('').toUpperCase().slice(0, 3) || 'EQ'; const used = S.items.filter(i => i.group_id === gid && i.item_ref.startsWith(pre + '-')).map(i => parseInt(i.item_ref.split('-').pop()) || 0); let m = Math.max(0, ...used);
+    const rows = []; for(let k = 0; k < n; k++) rows.push({ organisation_id:STATE.org.id, group_id:gid, item_ref:pre + '-' + String(++m).padStart(2, '0'), item_type:type, location:g('agi-loc') || null, make_size:g('agi-size') || null, service_due:g('agi-due') || null, serial_number:n === 1 ? (g('agi-sn') || null) : null });
+    showLoader('Adding…'); try{ const r = await STATE.supabase.from('asset_group_items').insert(rows); if(r.error) throw new Error(r.error.message);
+      const has = S.checks.some(c => c.group_id === gid && (c.item_type === type)); const gg = gById(gid); const def = (DEF[gg.kind] || {})[type];
+      if(!has && def){ await STATE.supabase.from('asset_group_checks').insert(def.map(([text, k], i) => ({ organisation_id:STATE.org.id, group_id:gid, item_type:type, check_text:text, kind:k || 'yesno', sort_order:(i + 1) * 10 + 500 }))); }
+      await agLoad(); closeId('ag-m'); panel(); agOpen(gid); toast(n + ' item' + (n > 1 ? 's' : '') + ' added.', 'success'); }catch(e){ toast(e.message, 'error'); } finally { hideLoader(); }
+  };
+
+  /* ---------- one item ---------- */
+  async function signed(path){ if(!path) return null; try{ const r = await STATE.supabase.storage.from('evidence').createSignedUrl(path, 3600); return r.data ? r.data.signedUrl : null; }catch(e){ return null; } }
+  async function compress(file){ try{ if(!/^image\//.test(file.type)) return file; const bmp = await createImageBitmap(file), sc = Math.min(1, 1280 / Math.max(bmp.width, bmp.height)), cv = document.createElement('canvas'); cv.width = Math.round(bmp.width * sc); cv.height = Math.round(bmp.height * sc); cv.getContext('2d').drawImage(bmp, 0, 0, cv.width, cv.height); const b = await new Promise(r => cv.toBlob(r, 'image/jpeg', 0.8)); return b || file; }catch(e){ return file; } }
+  async function upload(folder, file){ const f = await compress(file), name = (file.name || 'photo').replace(/[^\w.\-]+/g, '_').replace(/\.\w+$/, '') + '.jpg', path = `${STATE.org.id}/${folder}/${Date.now()}-${Math.random().toString(36).slice(2, 6)}-${name}`; const r = await STATE.supabase.storage.from('evidence').upload(path, f, { contentType:f.type || 'image/jpeg' }); if(r.error) throw new Error(r.error.message); return path; }
+  window.agItem = async function(id){
+    const i = iById(id); if(!i) return; const g = gById(i.group_id), photo = await signed(i.photo_path), hist = S.insps.filter(x => x.group_id === i.group_id);
+    let rows = []; try{ const r = await STATE.supabase.from('asset_group_item_results').select('*').eq('item_id', id).order('created_at', { ascending:false }).limit(24); rows = r.data || []; }catch(e){}
+    const ck = checksFor(i.group_id, i.item_type);
+    ov('ag-m', `<div style="display:flex;justify-content:space-between;"><h3 style="margin:0;">${E(i.item_ref)} · ${E(i.item_type)}</h3><button class="btn-small" onclick="agClose('ag-m')">Close</button></div><div style="font-size:12.5px;color:#666;margin-bottom:8px;">${E(g.name)}</div>
+      <div style="display:flex;gap:14px;flex-wrap:wrap;"><div style="width:150px;">${photo ? `<img src="${photo}" style="width:150px;height:150px;object-fit:cover;border-radius:8px;">` : '<div style="width:150px;height:150px;background:#F0F1F4;border-radius:8px;display:flex;align-items:center;justify-content:center;color:#888;font-size:12px;">No photo</div>'}${canSetup() ? `<input type="file" accept="image/*" id="agp-f" style="font-size:11px;width:150px;margin-top:6px;" onchange="agItemPhoto('${id}')">` : ''}</div>
+      <div style="flex:1;min-width:180px;">${canSetup() ? `<div class="form-grid"><div class="field span3"><label>Location</label><input id="age-loc" value="${E(i.location || '')}"></div><div class="field"><label>Serial</label><input id="age-sn" value="${E(i.serial_number || '')}"></div><div class="field"><label>Size / make</label><input id="age-size" value="${E(i.make_size || '')}"></div><div class="field"><label>Service due</label><input id="age-due" type="date" value="${E(i.service_due || '')}"></div><div class="field span3"><label>Notes</label><input id="age-notes" value="${E(i.notes || '')}"></div></div><button class="btn-small primary" onclick="agItemSave('${id}')">Save</button> <button class="btn-small" onclick="agItemRemove('${id}')">Remove from register</button>` : `<div style="font-size:13px;line-height:1.7;"><b>Location:</b> ${E(i.location || '—')}<br><b>Serial:</b> ${E(i.serial_number || '—')}<br><b>Size / make:</b> ${E(i.make_size || '—')}<br><b>Service due:</b> ${i.service_due ? fmtDate(i.service_due) : '—'}</div>`}</div></div>
+      <div style="margin-top:12px;display:flex;gap:14px;align-items:center;flex-wrap:wrap;"><div>${window.qrSvg ? qrSvg(url(g), 110) : ''}</div><div style="font-size:12px;color:#555;max-width:300px;">Generic QR code for the whole ${E(g.name)} register. Scanning it opens the inspection for every item in the group.</div></div>
+      <h4 style="margin:12px 0 4px;">Inspection checklist for this type</h4><ol style="font-size:12.5px;margin:0 0 8px 18px;padding:0;">${ck.map(c => `<li>${E(c.check_text)}${c.kind === 'expiry' ? ' <i style="color:#777;">(expiry date)</i>' : ''}</li>`).join('') || '<li>No checkpoints set</li>'}</ol>
+      <h4 style="margin:12px 0 4px;">Inspection history</h4>${rows.length ? `<table style="font-size:12.5px;"><tr><th>Date</th><th>Result</th><th>Compliance</th><th>Nonconformance</th></tr>${rows.map(r => { const ins = hist.find(x => x.id === r.inspection_id); return `<tr><td>${ins ? fmtDate(ins.inspection_date) : '—'}</td><td>${statusPill(r)}</td><td>${pct(r.pct)}</td><td>${r.nonconformance_id ? E(ncRef(r.nonconformance_id) || 'Raised') : '—'}</td></tr>`; }).join('')}</table>` : '<p style="font-size:12.5px;color:#777;">Not inspected yet.</p>'}`);
+  };
+  window.agItemSave = async function(id){ const g = k => document.getElementById(k).value.trim(); const r = await STATE.supabase.from('asset_group_items').update({ location:g('age-loc') || null, serial_number:g('age-sn') || null, make_size:g('age-size') || null, service_due:g('age-due') || null, notes:g('age-notes') || null }).eq('id', id); if(r.error){ toast('Could not save: ' + r.error.message, 'error'); return; } const gid = iById(id).group_id; await agLoad(); closeId('ag-m'); agOpen(gid); toast('Saved.', 'success'); };
+  window.agItemRemove = async function(id){ if(!confirm('Remove this item from the register? Its past inspection results stay on record.')) return; const gid = iById(id).group_id; const r = await STATE.supabase.from('asset_group_items').update({ active:false }).eq('id', id); if(r.error){ toast(r.error.message, 'error'); return; } await agLoad(); closeId('ag-m'); agOpen(gid); };
+  window.agItemPhoto = async function(id){ const f = document.getElementById('agp-f').files[0]; if(!f) return; showLoader('Uploading the photo…'); try{ const p = await upload('asset_group_item/' + id, f); const r = await STATE.supabase.from('asset_group_items').update({ photo_path:p }).eq('id', id); if(r.error) throw new Error(r.error.message); await agLoad(); agItem(id); }catch(e){ toast(e.message, 'error'); } finally { hideLoader(); } };
+  window.agDelGroup = async function(id){ const g = gById(id); if(!confirm(`Delete ${g.name} with all its equipment and inspection history? This cannot be undone. Nonconformances already raised stay in the register.`)) return; const r = await STATE.supabase.from('asset_groups').delete().eq('id', id); if(r.error){ toast(r.error.message, 'error'); return; } await agLoad(); closeId('ag-ov'); panel(); toast('Group deleted.', 'success'); };
+
+  /* ---------- checkpoints ---------- */
+  window.agChecks = function(gid){
+    const g = gById(gid), types = ['*', ...typesOf(gid)];
+    ov('ag-m', `<div style="display:flex;justify-content:space-between;"><h3 style="margin:0;">Checkpoints: ${E(g.name)}</h3><button class="btn-small" onclick="agClose('ag-m');agOpen('${gid}')">Done</button></div><p style="font-size:12.5px;color:#555;">"All types" checkpoints apply to every item. Each type also has its own. Untick a checkpoint to stop asking it. ${g.kind === 'first_aid' ? '<b>Check the recommended contents against the regulations that apply to you and your first aid risk assessment.</b>' : ''}</p>
+      ${types.map(t => `<h4 style="margin:12px 0 4px;">${t === '*' ? 'All types' : E(t)}</h4>${S.checks.filter(c => c.group_id === gid && c.item_type === t).sort((a, b) => a.sort_order - b.sort_order).map(c => `<div style="display:flex;gap:6px;align-items:center;font-size:12.5px;margin:2px 0;"><input type="checkbox" ${c.active ? 'checked' : ''} onchange="agCheckAct('${c.id}',this.checked)"><span style="flex:1;">${E(c.check_text)}${c.kind === 'expiry' ? ' <i style="color:#777;">(expiry date)</i>' : ''}</span><button class="btn-small" onclick="agCheckDel('${c.id}','${gid}')">Delete</button></div>`).join('') || '<div style="font-size:12px;color:#888;">None</div>'}`).join('')}
+      <div style="border-top:1px solid #e5e5e5;margin-top:12px;padding-top:10px;"><b style="font-size:13px;">Add a checkpoint</b><div class="form-grid" style="margin-top:6px;"><div class="field"><label>Applies to</label><select id="agc-t">${types.map(t => `<option value="${E(t)}">${t === '*' ? 'All types' : E(t)}</option>`).join('')}</select></div><div class="field span2"><label>Checkpoint</label><input id="agc-x"></div><div class="field"><label>Answer</label><select id="agc-k"><option value="yesno">Yes or no</option><option value="expiry">Yes or no plus expiry date</option></select></div></div><button class="btn-small primary" onclick="agCheckAdd('${gid}')">Add checkpoint</button></div>`);
+  };
+  window.agCheckAct = async (id, v) => { await STATE.supabase.from('asset_group_checks').update({ active:!!v }).eq('id', id); const c = S.checks.find(x => x.id === id); if(c) c.active = !!v; };
+  window.agCheckDel = async (id, gid) => { await STATE.supabase.from('asset_group_checks').delete().eq('id', id); S.checks = S.checks.filter(x => x.id !== id); agChecks(gid); };
+  window.agCheckAdd = async gid => { const t = document.getElementById('agc-t').value, x = document.getElementById('agc-x').value.trim(), k = document.getElementById('agc-k').value; if(!x) return; const so = Math.max(0, ...S.checks.filter(c => c.group_id === gid).map(c => c.sort_order)) + 10; const r = await STATE.supabase.from('asset_group_checks').insert({ organisation_id:STATE.org.id, group_id:gid, item_type:t, check_text:x, kind:k, sort_order:so }).select().single(); if(r.error){ toast(r.error.message, 'error'); return; } S.checks.push(r.data); agChecks(gid); };
+
+  /* ---------- the forced full inspection ---------- */
+  let D = null; // { gid, ans:{itemId:{checkId:{r,exp}}}, note:{itemId}, files:{itemId:[File]} }
+  const dkey = gid => 'ag-draft-' + gid;
+  const required = gid => S.items.filter(i => i.group_id === gid && i.active);
+  window.agInspect = async function(gid){
+    if(!S.loaded) await agLoad(); const g = gById(gid); if(!g) return;
+    let saved = null; try{ saved = JSON.parse(localStorage.getItem(dkey(gid)) || 'null'); }catch(e){}
+    D = { gid, ans:(saved && saved.ans) || {}, note:(saved && saved.note) || {}, files:{} };
+    const types = typesOf(gid); if(!types.length){ toast('Load the equipment into the register first.', 'error'); return; }
+    const sec = types.map(t => { const cks = checksFor(gid, t), its = S.items.filter(i => i.group_id === gid && i.active && i.item_type === t);
+      return `<h4 style="margin:18px 0 6px;">${E(t)}</h4><div style="overflow:auto;border:1px solid #e3e5ea;border-radius:8px;"><table style="font-size:12px;min-width:${280 + cks.length * 92}px;"><tr><th style="position:sticky;left:0;background:#f4f5f7;min-width:120px;">Item</th>${cks.map(c => `<th style="min-width:90px;font-weight:600;">${E(c.check_text)}</th>`).join('')}<th style="min-width:170px;">Notes (required for any No)</th><th style="min-width:110px;">Photos</th></tr>
+      ${its.map(i => `<tr id="agr-${i.id}"><td style="position:sticky;left:0;background:#fff;"><b>${E(i.item_ref)}</b><div style="color:#777;">${E(i.location || '')}</div></td>${cks.map(c => { const a = ((D.ans[i.id] || {})[c.id]) || {}; return `<td><select id="agc-${i.id}-${c.id}" onchange="agAns('${i.id}','${c.id}')" style="width:76px;"><option value="">–</option><option value="yes" ${a.r === 'yes' ? 'selected' : ''}>Yes</option><option value="no" ${a.r === 'no' ? 'selected' : ''}>No</option><option value="na" ${a.r === 'na' ? 'selected' : ''}>N/A</option></select>${c.kind === 'expiry' ? `<input type="date" id="agx-${i.id}-${c.id}" value="${E(a.exp || '')}" onchange="agAns('${i.id}','${c.id}')" style="width:96px;font-size:11px;margin-top:3px;" title="Expiry date">` : ''}</td>`; }).join('')}<td><textarea id="agn-${i.id}" oninput="agNote('${i.id}')" style="min-height:44px;width:160px;font-size:12px;">${E(D.note[i.id] || '')}</textarea></td><td><input type="file" accept="image/*" multiple capture="environment" style="width:100px;font-size:10px;" onchange="agFiles('${i.id}',this)"><div id="agf-${i.id}" style="font-size:11px;color:#555;"></div></td></tr>`).join('')}</table></div>`; }).join('');
+    ov('ag-ov', `<div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;"><div><h2 style="margin:0;">Inspection: ${E(g.name)}</h2><div style="font-size:12.5px;color:#666;">Every item must be inspected before the checklist can be submitted. Any No needs a note and starts a nonconformance. Photos are optional but recommended for anything wrong.</div></div><button class="btn-small" onclick="agInspExit('${gid}')">Close (progress is kept on this device)</button></div>
+      <div style="position:sticky;top:0;background:#fff;padding:8px 0;z-index:5;"><div id="ag-prog" style="font-size:13px;font-weight:700;"></div><div style="height:8px;background:#E8EAEE;border-radius:4px;margin-top:4px;"><div id="ag-bar" style="height:8px;background:#1B8E3E;border-radius:4px;width:0;"></div></div></div>${sec}
+      <div style="margin:16px 0;"><label style="font-size:12.5px;font-weight:700;">Overall comment (optional)</label><textarea id="ag-over" style="width:100%;min-height:56px;"></textarea></div><div style="display:flex;gap:8px;"><button class="btn-primary" id="ag-submit" onclick="agSubmit()">Submit inspection</button><span id="ag-miss" style="color:#D50000;font-size:12.5px;align-self:center;"></span></div>`);
+    agProgress();
+  };
+  window.agInspExit = gid => { closeId('ag-ov'); D = null; agOpen(gid); };
+  function itemState(i){ const cks = checksFor(i.group_id, i.item_type), a = D.ans[i.id] || {}; const miss = cks.filter(c => !(a[c.id] && a[c.id].r)); const no = cks.filter(c => a[c.id] && a[c.id].r === 'no'); const expMiss = cks.filter(c => c.kind === 'expiry' && a[c.id] && a[c.id].r === 'yes' && !a[c.id].exp); const note = (D.note[i.id] || '').trim(); return { cks, a, miss, no, expMiss, noteMiss:no.length > 0 && !note, done:miss.length === 0 && expMiss.length === 0 && !(no.length > 0 && !note) }; }
+  function agProgress(){ if(!D) return; const its = required(D.gid), done = its.filter(i => itemState(i).done).length; const p = document.getElementById('ag-prog'), b = document.getElementById('ag-bar'); if(p) p.textContent = `${done} of ${its.length} items completed`; if(b) b.style.width = (its.length ? done / its.length * 100 : 0) + '%'; its.forEach(i => { const r = document.getElementById('agr-' + i.id); if(r) r.style.background = itemState(i).done ? '#F1FAF3' : ''; }); try{ localStorage.setItem(dkey(D.gid), JSON.stringify({ ans:D.ans, note:D.note })); }catch(e){} }
+  window.agAns = function(iid, cid){ if(!D) return; const r = document.getElementById(`agc-${iid}-${cid}`).value, x = document.getElementById(`agx-${iid}-${cid}`), exp = x ? x.value : ''; (D.ans[iid] = D.ans[iid] || {})[cid] = { r, exp };
+    if(x && r === 'yes' && exp && exp < today()){ document.getElementById(`agc-${iid}-${cid}`).value = 'no'; D.ans[iid][cid] = { r:'no', exp }; toast('That expiry date has passed, so it has been marked No. Add a note.', 'error'); }
+    const cell = document.getElementById(`agc-${iid}-${cid}`); if(cell) cell.style.background = D.ans[iid][cid].r === 'no' ? '#FDE7E7' : ''; agProgress(); };
+  window.agNote = iid => { if(!D) return; D.note[iid] = document.getElementById('agn-' + iid).value; agProgress(); };
+  window.agFiles = function(iid, inp){ if(!D) return; D.files[iid] = [...(D.files[iid] || []), ...inp.files]; const el = document.getElementById('agf-' + iid); if(el) el.textContent = D.files[iid].length + ' photo' + (D.files[iid].length > 1 ? 's' : '') + ' ready'; inp.value = ''; };
+  window.agSubmit = async function(){
+    if(!D) return; const g = gById(D.gid), its = required(D.gid), bad = its.filter(i => !itemState(i).done);
+    if(bad.length){ const m = document.getElementById('ag-miss'); if(m) m.textContent = `${bad.length} item${bad.length > 1 ? 's' : ''} still to complete: ${bad.slice(0, 6).map(i => i.item_ref).join(', ')}${bad.length > 6 ? '…' : ''}`; const r = document.getElementById('agr-' + bad[0].id); if(r) r.scrollIntoView({ block:'center', behavior:'smooth' }); toast('Every item must be inspected, and every No needs a note, before you can submit.', 'error'); return; }
+    if(!confirm(`Submit the inspection of ${its.length} items? Nonconformances will be raised for every deviation.`)) return;
+    showLoader('Saving the inspection and raising nonconformances…');
+    try{
+      const me = (STATE.profile && (STATE.profile.name || STATE.profile.full_name)) || (STATE.user && STATE.user.email) || 'Inspector', day = today();
+      const calc = its.map(i => { const st = itemState(i), yes = st.cks.filter(c => st.a[c.id].r === 'yes').length, no = st.no.length, p = yes + no ? yes / (yes + no) * 100 : 100; return { i, st, p, ok:no === 0 }; });
+      const ir = await STATE.supabase.from('asset_group_inspections').insert({ organisation_id:STATE.org.id, group_id:g.id, inspection_date:day, inspected_by:STATE.user.id, inspected_by_name:me, items_count:its.length, compliant_count:calc.filter(x => x.ok).length, average_pct:calc.reduce((t, x) => t + x.p, 0) / (calc.length || 1), summary:(document.getElementById('ag-over') || {}).value || null }).select().single();
+      if(ir.error) throw new Error(ir.error.message);
+      const insp = ir.data; let ncOk = 0, ncFail = 0; const rows = [];
+      for(const x of calc){
+        const i = x.i, photos = []; for(const f of (D.files[i.id] || [])){ try{ photos.push(await upload('asset_group_inspection/' + insp.id, f)); }catch(e){ toast('A photo could not be uploaded: ' + e.message, 'error'); } }
+        let ncId = null;
+        if(!x.ok){
+          const failed = x.st.no.map(c => '• ' + c.check_text + (x.st.a[c.id].exp ? ' (expiry ' + x.st.a[c.id].exp + ')' : '')).join('\n');
+          const due = new Date(); due.setDate(due.getDate() + 14);
+          const nr = await STATE.supabase.from('nonconformances').insert({ organisation_id:STATE.org.id, title:`${g.name}: ${i.item_ref} (${i.item_type}) deviation`.slice(0, 120), description:`Found during the ${g.name} inspection of ${fmtDate(day)} by ${me}.\nItem: ${i.item_ref} · ${i.item_type}${i.location ? ' · ' + i.location : ''}\n\nDeviations:\n${failed}\n\nInspector note: ${(D.note[i.id] || '').trim()}`, discipline:'safety', source:'inspection', severity:'major', raised_by:STATE.user.id, owner_id:STATE.user.id, target_close_date:due.toISOString().slice(0, 10) }).select().single();
+          if(nr.error){ ncFail++; } else { ncId = nr.data.id; ncOk++; }
+        }
+        rows.push({ organisation_id:STATE.org.id, inspection_id:insp.id, group_id:g.id, item_id:i.id, item_ref:i.item_ref, item_type:i.item_type, location:i.location, answers:x.st.cks.map(c => ({ check_id:c.id, text:c.check_text, kind:c.kind, result:x.st.a[c.id].r, expiry:x.st.a[c.id].exp || null })), note:(D.note[i.id] || '').trim() || null, photos, pct:x.p, status:x.ok ? 'compliant' : 'non_compliant', nonconformance_id:ncId });
+      }
+      const rr = await STATE.supabase.from('asset_group_item_results').insert(rows); if(rr.error) throw new Error(rr.error.message);
+      await STATE.supabase.from('asset_group_inspections').update({ nc_count:ncOk }).eq('id', insp.id);
+      try{ await STATE.supabase.rpc('wm_group_inspection_done', { p_group:g.id, p_date:day }); }catch(e){}
+      try{ localStorage.removeItem(dkey(g.id)); }catch(e){}
+      try{ await loadNCs(); updateNavBadges(); }catch(e){}
+      await agLoad(); panel(); const gid = g.id; D = null; closeId('ag-ov');
+      toast(ncFail ? `Inspection saved. ${ncOk} nonconformance(s) raised, but ${ncFail} could not be raised: ask a Manager to raise them from the report.` : ncOk ? `Inspection saved. ${ncOk} nonconformance${ncOk > 1 ? 's' : ''} raised.` : 'Inspection saved. All equipment compliant.', ncFail ? 'error' : 'success');
+      agDone(insp.id);
+    }catch(e){ toast('Could not save the inspection: ' + e.message, 'error'); } finally { hideLoader(); }
+  };
+  function agDone(iid){ const x = S.insps.find(i => i.id === iid) || {}; ov('ag-m', `<h3 style="margin:0 0 8px;">Inspection submitted</h3><p style="font-size:13px;">${x.items_count || 0} items inspected · average status <b>${pct(x.average_pct)}</b> · <b>${x.nc_count || 0}</b> nonconformance${x.nc_count === 1 ? '' : 's'} raised. The nonconformances are in the Nonconformance register for the responsible people to action.</p><div style="display:flex;gap:8px;flex-wrap:wrap;"><button class="btn-primary" onclick="agDocMenu('rep','${iid}')">Inspection report…</button><button class="btn-small" onclick="agClose('ag-m');agOpen('${x.group_id}')">Open the register</button></div>`, 9500); }
+
+  /* ---------- history ---------- */
+  window.agHistory = function(gid){ const g = gById(gid), l = S.insps.filter(x => x.group_id === gid);
+    ov('ag-m', `<div style="display:flex;justify-content:space-between;"><h3 style="margin:0;">Inspection history: ${E(g.name)}</h3><button class="btn-small" onclick="agClose('ag-m')">Close</button></div>${l.length ? `<table style="font-size:12.5px;margin-top:8px;"><tr><th>Date</th><th>By</th><th>Items</th><th>Average</th><th>NCs</th><th></th></tr>${l.map(x => `<tr><td>${fmtDate(x.inspection_date)}</td><td>${E(x.inspected_by_name || '')}</td><td>${x.items_count}</td><td>${pct(x.average_pct)}</td><td>${x.nc_count}</td><td><button class="btn-small" onclick="agDocMenu('rep','${x.id}')">Report…</button></td></tr>`).join('')}</table>` : '<p style="color:#777;">No inspections yet.</p>'}`); };
+
+  /* ---------- documents: register, inspection report, QR label ---------- */
+  window.agDocMenu = function(kind, id){
+    const t = kind === 'reg' ? 'Equipment register' : kind === 'qr' ? 'QR code label' : 'Inspection report';
+    ov('ag-dm', `<h3 style="margin:0 0 6px;">${t}</h3><p style="font-size:12.5px;color:#555;margin:0 0 12px;">${kind === 'reg' ? 'Every item by type with its identity, location and latest inspection status.' : kind === 'qr' ? 'A label to display where the equipment is kept, or to hand out.' : 'All equipment by type with results, notes, photos, the average status and the nonconformance numbers.'}</p><div style="display:flex;gap:8px;flex-wrap:wrap;"><button class="btn-small primary" onclick="agDocAct('${kind}','${id}','view')">View as PDF</button><button class="btn-small primary" onclick="agDocAct('${kind}','${id}','prt')">Print as PDF</button><button class="btn-small" onclick="agDocAct('${kind}','${id}','save')">Download PDF</button><button class="btn-small" onclick="agClose('ag-dm')">Close</button></div>`, 9800);
+    const m = document.getElementById('ag-dm'); if(m) m.firstChild.style.maxWidth = '460px';
+  };
+  window.agDocAct = async function(kind, id, act){
+    try{ showLoader('Preparing the document…'); let r; try{ r = await agBuild(kind, id); } finally { hideLoader(); }
+      if(act === 'view') window.open(URL.createObjectURL(r.blob), '_blank');
+      else if(act === 'prt') await window.wmRunPrint(async () => { window.open(URL.createObjectURL(r.blob), '_blank'); });
+      else { const a = document.createElement('a'); a.href = URL.createObjectURL(r.blob); a.download = r.name; document.body.appendChild(a); a.click(); a.remove(); }
+    }catch(e){ hideLoader(); toast(e.message || 'Could not prepare the document.', 'error'); }
+  };
+  async function imgData(path){ const u = await signed(path); if(!u) return null; try{ return await fetchImageForDocx(u); }catch(e){ return null; } }
+  async function agBuild(kind, id){
+    const { jsPDF } = await import('https://cdn.jsdelivr.net/npm/jspdf@4.2.1/+esm'); const doc = new jsPDF({ unit:'pt', format:'a4' });
+    const L = { mL:38, cW:519, y:110, bottom:842 - 70, newPage(){ doc.addPage('a4', 'p'); L.y = 110; } }; const K = wmPdfKit(doc, L);
+    let logo = null; if(STATE.org.logo_url){ try{ logo = await fetchImageForDocx(STATE.org.logo_url); }catch(e){} }
+    const me = (STATE.profile && (STATE.profile.name || STATE.profile.full_name)) || 'Watchman';
+    const head = (t, sub) => { doc.setFont('helvetica', 'bold'); doc.setFontSize(18); doc.setTextColor(20, 20, 22); doc.text(t, L.mL, L.y + 18); L.y += 30; doc.setFont('helvetica', 'normal'); doc.setFontSize(10); doc.setTextColor(110, 110, 118); doc.text(sub, L.mL, L.y + 8); L.y += 22; doc.setTextColor(0, 0, 0); };
+    let title, g, name;
+    if(kind === 'qr'){
+      g = gById(id); title = 'Equipment inspection QR code'; head(g.name, `${g.ref_code || ''} · scan to inspect every item in this group`);
+      const qr = qrcode(0, 'M'); qr.addData(url(g)); qr.make(); const n = qr.getModuleCount(), cell = 300 / n; const x0 = L.mL + (L.cW - 300) / 2, y0 = L.y + 20;
+      doc.setFillColor(0, 0, 0); for(let r = 0; r < n; r++) for(let c = 0; c < n; c++) if(qr.isDark(r, c)) doc.rect(x0 + c * cell, y0 + r * cell, cell + 0.2, cell + 0.2, 'F');
+      L.y = y0 + 320; doc.setFont('helvetica', 'bold'); doc.setFontSize(14); doc.text('Scan with your phone to inspect all ' + g.name, L.mL + L.cW / 2, L.y + 10, { align:'center' }); L.y += 24;
+      doc.setFont('helvetica', 'normal'); doc.setFontSize(9); doc.setTextColor(110, 110, 118); doc.text('Only people loaded on QaSHE Watchman for this organisation can open it. Sign in when asked.', L.mL + L.cW / 2, L.y + 4, { align:'center' }); doc.setTextColor(0, 0, 0);
+      name = `${g.name} - QR code.pdf`;
+    } else if(kind === 'reg'){
+      g = gById(id); title = g.name + ' Register'; head(g.name + ' register', `${g.ref_code || ''} · ${fmtDate(today())} · ${S.items.filter(i => i.group_id === id && i.active).length} items`);
+      const li = latestInsp(id); K.chips([[`Average status ${li ? pct(li.average_pct) : 'not inspected'}`, li && li.average_pct >= 95 ? K.col.green : li && li.average_pct >= 80 ? K.col.amber : K.col.grey], [`Last inspection ${g.last_inspection_date ? fmtDate(g.last_inspection_date) : 'none'}`, K.col.blue]]);
+      typesOf(id).forEach(t => { K.heading(t, 13); K.table(['Ref', 'Location', 'Serial / size', 'Service due', 'Status', 'Compliance'], S.items.filter(i => i.group_id === id && i.active && i.item_type === t).map(i => { const r = itemLast(i.id); return [i.item_ref, i.location || '—', [i.serial_number, i.make_size].filter(Boolean).join(' · ') || '—', i.service_due ? fmtDate(i.service_due) : '—', r ? (r.status === 'compliant' ? 'Compliant' : 'Non-compliant' + (r.nonconformance_id && ncRef(r.nonconformance_id) ? ' (' + ncRef(r.nonconformance_id) + ')' : '')) : 'Not yet inspected', r ? pct(r.pct) : '—']; }), { widths:[11, 27, 20, 12, 20, 10] }); });
+      name = `${g.name} - Register.pdf`;
+    } else {
+      const insp = S.insps.find(x => x.id === id); g = gById(insp.group_id); title = g.name + ' Inspection Report';
+      const rr = (await STATE.supabase.from('asset_group_item_results').select('*').eq('inspection_id', id)).data || [];
+      try{ await loadNCs(); }catch(e){}
+      head(g.name + ' inspection report', `${g.ref_code || ''} · inspected ${fmtDate(insp.inspection_date)} by ${insp.inspected_by_name || '—'}`);
+      const bad = rr.filter(r => r.status !== 'compliant'); K.chips([[`Average status ${pct(insp.average_pct)}`, insp.average_pct >= 95 ? K.col.green : insp.average_pct >= 80 ? K.col.amber : K.col.red], [`${rr.length} items inspected`, K.col.blue], [`${bad.length} non-compliant`, bad.length ? K.col.red : K.col.green], [`${insp.nc_count || 0} nonconformances raised`, insp.nc_count ? K.col.red : K.col.green]]);
+      if(insp.summary) K.para(insp.summary);
+      const types = [...new Set(rr.map(r => r.item_type))].sort();
+      K.heading('Results by type', 13);
+      types.forEach(t => { const rows = rr.filter(r => r.item_type === t), avg = rows.reduce((s, r) => s + Number(r.pct), 0) / rows.length; K.sub(`${t}: average ${pct(avg)}`); K.table(['Item', 'Location', 'Result', 'Compliance', 'Nonconformance'], rows.sort((a, b) => a.item_ref.localeCompare(b.item_ref)).map(r => [r.item_ref, r.location || '—', r.status === 'compliant' ? 'Compliant' : 'Non-compliant', pct(r.pct), r.nonconformance_id ? (ncRef(r.nonconformance_id) || 'Raised') : '—']), { widths:[14, 34, 18, 14, 20] }); });
+      if(bad.length){ K.heading('Deviations, notes and photographs', 13);
+        for(const r of bad){ K.sub(`${r.item_ref} · ${r.item_type}${r.nonconformance_id ? ' · ' + (ncRef(r.nonconformance_id) || 'Nonconformance raised') : ''}`);
+          K.list(arr(r.answers).filter(a => a.result === 'no').map(a => a.text + (a.expiry ? ' (expiry ' + a.expiry + ')' : '')), false); if(r.note) K.para('Note: ' + r.note);
+          const ph = arr(r.photos).slice(0, 3); if(ph.length){ K.ens(110); let x = L.mL; for(const p of ph){ const im = await imgData(p); if(!im) continue; const sc = Math.min(150 / im.naturalWidth, 100 / im.naturalHeight), w = im.naturalWidth * sc, h = im.naturalHeight * sc; try{ doc.addImage(new Uint8Array(im.data), im.type.toUpperCase() === 'JPG' ? 'JPEG' : im.type.toUpperCase(), x, L.y, w, h); x += w + 8; }catch(e){} } L.y += 108; } } }
+      const withNotes = rr.filter(r => r.status === 'compliant' && r.note); if(withNotes.length){ K.heading('Other notes', 13); K.table(['Item', 'Note'], withNotes.map(r => [r.item_ref, r.note]), { widths:[16, 84] }); }
+      K.heading('Checkpoints used', 13); types.forEach(t => { const one = rr.find(r => r.item_type === t); K.para(t + ': ' + arr(one && one.answers).map(a => a.text).join('; '), 9); });
+      name = `${g.name} - Inspection ${insp.inspection_date}.pdf`;
+    }
+    wmPdfFrame(doc, { title, logo, info:{ docNo:(g.ref_code || 'AG') + (kind === 'rep' ? '-INSP' : ''), rev:'0', revDate:fmtDate(today()), status:'Record', plainControl:'Issued from QaSHE Watchman by ' + me + ' on ' + fmtDate(today()) }, disclaimer:'Inspection records are held in QaSHE Watchman. Nonconformances raised are managed in the Nonconformance register.' });
+    return { blob:doc.output('blob'), name };
+  }
+  window.agQr = id => agDocMenu('qr', id);
+
+  /* ---------- QR deep link: sign in, then the full inspection opens ---------- */
+  const AG = new URLSearchParams(location.search).get('ag');
+  if(AG){
+    document.addEventListener('DOMContentLoaded', () => { const b = document.createElement('div'); b.id = 'ag-banner'; b.style.cssText = 'position:fixed;top:0;left:0;right:0;z-index:99998;background:#B21616;color:#fff;text-align:center;padding:9px 12px;font:600 13.5px Arial,sans-serif;'; b.textContent = 'Sign in to open the equipment inspection.'; document.body.appendChild(b); });
+    let tries = 0; const iv = setInterval(async () => {
+      if(++tries > 600){ clearInterval(iv); return; }
+      if(!(STATE.user && STATE.org && STATE.supabase)) return; clearInterval(iv); const bn = document.getElementById('ag-banner'); if(bn) bn.remove();
+      try{ showModule('assets'); await agLoad(); const g = S.groups.find(x => x.qr_token === AG); try{ history.replaceState(null, '', location.pathname); }catch(e){}
+        if(!g){ toast('That equipment QR code was not found for this organisation. Check you are signed in to the right organisation.', 'error'); return; }
+        agInspect(g.id); }catch(e){}
+    }, 1000);
+  }
 })();
 
 </script>
