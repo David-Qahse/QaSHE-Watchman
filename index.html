@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<meta name="wm-release" content="R103 2026-12-15"><meta charset="UTF-8">
+<meta name="wm-release" content="R104 2026-12-17"><meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>QaSHE Watchman</title>
 <link rel="manifest" href="manifest.json">
@@ -20663,7 +20663,7 @@ function computeMRAgendaStats(key){
       ${mrStatCard(achieved, 'Achieved', null, 'var(--green)')}
       ${mrStatCard(onTrack, 'On track', null, 'var(--amber)')}
       ${mrStatCard(notAchieved, 'Not achieved / discontinued', null, notAchieved>0?'var(--red)':null)}
-    </div>`;
+    </div>${window.wmObjMrExtra ? window.wmObjMrExtra() : ''}`;
   }
   if(key === 'process_performance'){
     const withReview = new Set(STATE.processReviews.map(r=>r.process_id));
@@ -57327,6 +57327,7 @@ W.asset_watchman.ask = 'Can you show a client how the condition of their equipme
     ['R99','2026-12-08','Training: upload of proof restored on every training record','The upload button for certificates and proof of attendance had disappeared from training records that are marked internal (including older records captured before the internal and external split). Every training record now has a Supporting documents and proof of attendance section where documents can be uploaded and viewed.',['training'],LIVE],
     ['R100','2026-12-08','Assets: equipment groups for fire fighting equipment and first aid boxes','Fire fighting equipment, first aid boxes and similar multiple-item equipment are now loaded as one group, with one line in the Assets register. Each group has its own register sectioned by type, an item page with photo, one generic QR code, and a single inspection that lists every item and forces each to be inspected. Every deviation raises a nonconformance that is linked to the inspection report. Register and report can be viewed or printed as PDF. Run the Release 100 SQL.',['assets'],LIVE],
     ['R101','2026-12-08','Sales Management: edit the visit notes after the visit','When a call is edited after the visit, the notes on what happened at the visit can now be changed or added to. The notes are spell-checked the same way as the other call fields.',['sales'],LIVE],
+    ['R104','2026-12-17','Objectives and targets: monthly monitoring, own pages, compliance register, and print options everywhere','Every objective and target has a monitoring period: monthly as standard, quarterly or annually only through a logged change at management review. Owners are reminded by task and email until the update is logged. The register shows update compliance and the last 12 periods, and a monitoring report and activity report can be printed and linked to management review. New and existing objectives open on their own page. Personal objectives follow the same cycle. Every print in the app now offers Print or Save as PDF, portrait or landscape, with tables fitted to the page.',['objectives','management_review'],LIVE],
     ['R103','2026-12-15','Sales budget and results calculate and save as you type','On the Budgets and Results page the achieved percentage, gross profit percentage and an all-lines total now update as figures are typed, and the figures save by themselves a moment later. A save that fails is now shown clearly and the figures stay on screen, instead of a Saved message appearing regardless. A warning shows when both the Total row and product rows are filled in.',['sales'],LIVE],
     ['R102','2026-12-09','Expired sign-in no longer blocks loading a register','If a screen had been open for a long time, loading a register after a bulk import could stop with "JWT expired". Watchman now renews the sign-in straight from the stored session and retries. If the sign-in truly cannot be renewed, a clear "Sign in again" notice appears instead of an error.',['all'],LIVE],
     ['R72','2026-11-27','Interactive training video player','Internal training videos now play in a player with chapters, speed control and watched-percentage tracking; completion unlocks after the video has been watched and the percentage is recorded with the comment.',['training'],LIVE],
@@ -61416,6 +61417,450 @@ W.asset_watchman.ask = 'Can you show a client how the condition of their equipme
   }
 })();
 
+
+/* ============================================================================
+   R104: Objectives & Targets monitoring cycle, objective pages, compliance register, reports, and universal print options.
+   - Every objective and target has a monitoring period (standard: monthly; quarterly or annually only through a logged change).
+   - Owners update each period; the register shows update compliance and the last 12 periods; reports link to management review.
+   - New and existing objectives open on their own page.
+   - Every print in the app (in-page and pop-up) offers Print or Save as PDF, portrait or landscape, with tables fitted to the page.
+   ============================================================================ */
+(function(){
+  'use strict';
+  if(window.__r104) return; window.__r104 = true;
+  const H = s => escapeHtml(s == null ? '' : String(s));
+  const sbc = () => STATE.supabase;
+
+  /* ------------------------------------------------------------------ styles */
+  const css = document.createElement('style'); css.id = 'r104-css';
+  css.textContent = `
+  #wm-pdlg{position:fixed;inset:0;z-index:99990;background:rgba(20,24,34,.55);display:flex;align-items:center;justify-content:center;padding:16px}
+  #wm-pdlg .b{background:#fff;border-radius:14px;padding:20px 22px;width:min(430px,94vw);font-family:Arial,Helvetica,sans-serif;color:#1B2A41;box-shadow:0 12px 40px rgba(0,0,0,.35)}
+  #wm-pdlg h3{margin:0 0 4px;font-size:17px}#wm-pdlg p{margin:0 0 12px;font-size:12.5px;color:#667}
+  #wm-pdlg .o{display:flex;gap:10px;margin:0 0 14px}#wm-pdlg .o label{flex:1;border:2px solid #cfd6e4;border-radius:10px;padding:10px;cursor:pointer;font-size:13.5px;font-weight:700;text-align:center}
+  #wm-pdlg .o input{display:none}#wm-pdlg .o label.on{border-color:#2E5AA8;background:#EEF3FB;color:#1F3F73}
+  #wm-pdlg .a{display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end}#wm-pdlg .a button{min-height:42px;padding:8px 16px;border-radius:9px;border:1px solid #2E5AA8;background:#fff;color:#1F3F73;font-weight:700;cursor:pointer;font-size:13.5px}
+  #wm-pdlg .a button.p{background:#2E5AA8;color:#fff}
+  @media print{#wm-pdlg{display:none!important}
+    #print-container table,#print-container .print-table{width:100%!important;table-layout:auto;border-collapse:collapse}
+    #print-container th,#print-container td{word-break:break-word;overflow-wrap:anywhere;vertical-align:top}
+    #print-container tr{page-break-inside:avoid;break-inside:avoid}#print-container thead{display:table-header-group}
+    #print-container img{max-width:100%}}
+  .wm-op{max-width:1100px}
+  .wm-op .bar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:0 0 14px}
+  .wm-op .card{background:#fff;border:1px solid var(--border,#e3e1df);border-radius:12px;padding:16px 18px;margin:0 0 14px}
+  .wm-op h2{font-size:20px;margin:0 0 2px}.wm-op h3{font-size:15px;margin:0 0 10px}
+  .wm-op .ref{font-size:12px;color:#7A8499}
+  .wm-op .g{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px}
+  .wm-op .g .f label{display:block;font-size:11px;text-transform:uppercase;color:#7A8499;margin:0 0 3px;letter-spacing:.04em}
+  .wm-op .g .f input,.wm-op .g .f select,.wm-op .g .f textarea{width:100%;box-sizing:border-box;padding:9px 10px;border:1px solid #cfd6e4;border-radius:8px;font:inherit;font-size:13.5px}
+  .wm-op .g .f textarea{min-height:70px}.wm-op .g .f.w2{grid-column:span 2}.wm-op .g .f.w3{grid-column:1/-1}
+  .wm-op .kv{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:10px}.wm-op .kv div{font-size:13px}.wm-op .kv b{display:block;font-size:11px;text-transform:uppercase;color:#7A8499;font-weight:700;margin-bottom:2px}
+  .wm-op table{width:100%;border-collapse:collapse;font-size:12.5px}.wm-op th{text-align:left;background:#F0F0EF;padding:7px 9px;font-size:10.5px;text-transform:uppercase;color:#615C59;border:1px solid #E3E1DF}
+  .wm-op td{padding:7px 9px;border:1px solid #E3E1DF;vertical-align:top}
+  .wm-chip{display:inline-block;padding:2px 9px;border-radius:999px;font-size:11.5px;font-weight:700;white-space:nowrap}
+  .wm-chip.ok{background:#E3F4E8;color:#17642F}.wm-chip.due{background:#FFF1D6;color:#8A5A00}.wm-chip.overdue{background:#FBE0E0;color:#A31212}.wm-chip.na{background:#EEE;color:#666}
+  .wm-strip{display:inline-flex;gap:2px;vertical-align:middle}.wm-c{display:inline-block;width:11px;height:14px;border-radius:2px;background:#D9DDE5}
+  .wm-c.ok{background:#2E9E55}.wm-c.miss{background:#D64545}.wm-c.cur{background:#E8B53A}
+  .wm-sum{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin:0 0 12px}
+  .wm-sum div{background:#fff;border:1px solid var(--border,#e3e1df);border-radius:10px;padding:10px 12px}.wm-sum b{display:block;font-size:22px}.wm-sum span{font-size:11.5px;color:#7A8499}
+  `;
+  document.head.appendChild(css);
+
+  /* ============================== PART 1: universal print options ============================== */
+  const nativePrint = window.print.bind(window);
+  let orient = 'portrait';
+  function applyPage(o){
+    let s = document.getElementById('wm-orient-style'); if(s) s.remove();
+    s = document.createElement('style'); s.id = 'wm-orient-style'; s.textContent = '@page{size:A4 ' + o + ';margin:12mm}';
+    document.body.appendChild(s);
+    const done = () => { const x = document.getElementById('wm-orient-style'); if(x) x.remove(); window.removeEventListener('afterprint', done); };
+    window.addEventListener('afterprint', done);
+  }
+  function showDlg(){
+    if(document.getElementById('wm-pdlg')) return;
+    const d = document.createElement('div'); d.id = 'wm-pdlg';
+    d.innerHTML = `<div class="b"><h3>Print options</h3><p>Choose the page layout. Tables are fitted to the page width.</p>
+      <div class="o"><label class="${orient === 'portrait' ? 'on' : ''}"><input type="radio" name="wmo" value="portrait" ${orient === 'portrait' ? 'checked' : ''}>Portrait</label><label class="${orient === 'landscape' ? 'on' : ''}"><input type="radio" name="wmo" value="landscape" ${orient === 'landscape' ? 'checked' : ''}>Landscape</label></div>
+      <p style="margin-bottom:12px;">To save a PDF, press Save as PDF and choose "Save as PDF" as the printer in the next window.</p>
+      <div class="a"><button type="button" data-a="x">Cancel</button><button type="button" data-a="pdf">Save as PDF</button><button type="button" class="p" data-a="print">Print</button></div></div>`;
+    document.body.appendChild(d);
+    d.addEventListener('click', e => {
+      const l = e.target.closest('label'); if(l){ orient = l.querySelector('input').value; d.querySelectorAll('label').forEach(x => x.classList.toggle('on', x === l)); return; }
+      const b = e.target.closest('button'); if(!b){ if(e.target === d) d.remove(); return; }
+      d.remove(); if(b.dataset.a === 'x') return;
+      applyPage(orient); setTimeout(() => nativePrint(), 120);
+    });
+  }
+  window.print = function(){
+    if(document.getElementById('oc-page-style') || document.getElementById('r75-page') || document.body.classList.contains('wm-cert-print') || document.body.classList.contains('wm-dev-print')) return nativePrint();
+    showDlg();
+  };
+  window.__wmNativePrint = nativePrint;
+
+  const PRE = '<style>@media print{#wm-ptb{display:none!important}table{width:100%!important;border-collapse:collapse;table-layout:auto}th,td{word-break:break-word;overflow-wrap:anywhere}tr{page-break-inside:avoid;break-inside:avoid}thead{display:table-header-group}img{max-width:100%}}'
+    + '#wm-ptb{position:sticky;top:0;z-index:99;background:#1f2a44;color:#fff;font:13px Arial,Helvetica,sans-serif;padding:9px 12px;display:flex;gap:12px;align-items:center;flex-wrap:wrap}#wm-ptb button{padding:7px 14px;border-radius:7px;border:0;font-weight:700;cursor:pointer;background:#fff;color:#1f2a44}#wm-ptb label{cursor:pointer}</style>'
+    + '<script>(function(){var np=window.print.bind(window);window.__np=np;window.print=function(){};window.__wmOr=function(o){var s=document.getElementById("wm-ou");if(s)s.remove();s=document.createElement("style");s.id="wm-ou";s.textContent="@page{size:A4 "+o+";margin:10mm}";document.body.appendChild(s)};window.__wmGo=function(){var r=document.querySelector("input[name=wmpo]:checked");window.__wmOr(r?r.value:"portrait");setTimeout(np,100)}})()<\/script>';
+  const BAR = o => '<div id="wm-ptb"><b>Print options</b><label><input type="radio" name="wmpo" value="portrait" ' + (o === 'portrait' ? 'checked' : '') + ' onchange="__wmOr(this.value)"> Portrait</label><label><input type="radio" name="wmpo" value="landscape" ' + (o === 'landscape' ? 'checked' : '') + ' onchange="__wmOr(this.value)"> Landscape</label><button type="button" onclick="__wmGo()">Print</button><button type="button" onclick="__wmGo()">Save as PDF</button><span style="opacity:.8">For a PDF choose "Save as PDF" as the printer.</span></div>';
+  function inject(h){
+    const o = /size\s*:[^;}]*landscape/i.test(h) ? 'landscape' : 'portrait';
+    if(/<head[^>]*>/i.test(h)) h = h.replace(/<head[^>]*>/i, m => m + PRE); else h = PRE + h;
+    if(/<body[^>]*>/i.test(h)) h = h.replace(/<body[^>]*>/i, m => m + BAR(o)); else if(/<\/head>/i.test(h)) h = h.replace(/<\/head>/i, m => m + BAR(o)); else h = h.replace(PRE, PRE + BAR(o));
+    return h;
+  }
+  const nativeOpen = window.open.bind(window);
+  window.open = function(url){
+    const w = nativeOpen.apply(window, arguments);
+    try{
+      if(w && (url === '' || url == null || url === 'about:blank')){
+        const d = w.document, ow = d.write.bind(d); let first = true;
+        d.write = function(){ let h = Array.prototype.join.call(arguments, ''); if(first){ first = false; h = inject(h); } return ow(h); };
+        w.print = function(){};
+      }
+    }catch(e){}
+    return w;
+  };
+
+  /* ============================== PART 2: monitoring helpers ============================== */
+  const MON = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+  const PER = { monthly:{ l:'Monthly', m:1 }, quarterly:{ l:'Quarterly', m:3 }, annually:{ l:'Annually', m:12 } };
+  const isoD = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+  const pd = s => new Date(String(s).slice(0, 10) + 'T00:00:00');
+  const pOf = o => (o && PER[o.monitoring_period]) ? o.monitoring_period : 'monthly';
+  const pStart = (per, d) => { const m = PER[per].m; return m === 1 ? new Date(d.getFullYear(), d.getMonth(), 1) : m === 3 ? new Date(d.getFullYear(), Math.floor(d.getMonth() / 3) * 3, 1) : new Date(d.getFullYear(), 0, 1); };
+  const pAdd = (per, s, n) => new Date(s.getFullYear(), s.getMonth() + PER[per].m * n, 1);
+  const pLab = (per, s) => per === 'monthly' ? MON[s.getMonth()] + ' ' + s.getFullYear() : per === 'quarterly' ? 'Q' + (Math.floor(s.getMonth() / 3) + 1) + ' ' + s.getFullYear() : String(s.getFullYear());
+  const pEnd = (per, s) => { const e = pAdd(per, s, 1); e.setDate(0); return e; };
+  const perOpts = sel => Object.keys(PER).map(k => `<option value="${k}" ${k === sel ? 'selected' : ''}>${PER[k].l}</option>`).join('');
+  const fdt = ts => ts ? new Date(ts).toLocaleString('en-GB', { day:'2-digit', month:'short', year:'numeric', hour:'2-digit', minute:'2-digit' }) : '—';
+
+  function track(per, created, revs){
+    const today = new Date(); today.setHours(0, 0, 0, 0);
+    const cur = pStart(per, today);
+    let first = pStart(per, created ? new Date(created) : cur); const lim = pAdd(per, cur, -11);
+    if(first < lim) first = lim; if(first > cur) first = cur;
+    const have = {}; (revs || []).forEach(r => { const k = isoD(pStart(per, pd(r.review_date))); (have[k] = have[k] || []).push(r); });
+    const cells = []; for(let s = first; s <= cur; s = pAdd(per, s, 1)) cells.push({ s, lab:pLab(per, s), done:!!have[isoD(s)], recs:have[isoD(s)] || [], cur:+s === +cur });
+    const counted = cells.filter(c => !c.cur || c.done), done = counted.filter(c => c.done).length;
+    const curC = cells[cells.length - 1], prev = cells[cells.length - 2];
+    const state = curC.done ? 'ok' : (prev && !prev.done ? 'overdue' : 'due');
+    const last = (revs && revs.length) ? revs.map(r => String(r.review_date).slice(0, 10)).sort().slice(-1)[0] : null;
+    return { cells, pct:counted.length ? Math.round(done / counted.length * 100) : null, state, last, next:curC.done ? pLab(per, pAdd(per, cur, 1)) : 'Now', per };
+  }
+  const chip = t => !t ? '<span class="wm-chip na">Not monitored</span>' : `<span class="wm-chip ${t.state}">${t.state === 'ok' ? 'Up to date' : t.state === 'due' ? 'Update due' : 'Overdue'}</span>`;
+  const strip = t => !t ? '' : `<span class="wm-strip">${t.cells.map(c => `<i class="wm-c ${c.done ? 'ok' : c.cur ? 'cur' : 'miss'}" title="${H(c.lab)}: ${c.done ? 'updated' : c.cur ? 'update due' : 'no update'}"></i>`).join('')}</span>`;
+
+  /* ------------------------------------------------------------------ data */
+  async function loadRev(){
+    if(!STATE.org) return; const { data, error } = await sbc().from('objective_reviews').select('*').eq('organisation_id', STATE.org.id).order('review_date', { ascending:false });
+    STATE._objRevAll = error ? [] : (data || []);
+  }
+  async function loadPO(){
+    if(!STATE.org) return;
+    const a = await sbc().from('personal_objectives').select('*').eq('organisation_id', STATE.org.id).order('target_date', { ascending:true });
+    STATE._poRows = a.error ? [] : (a.data || []); STATE._poMissing = !!a.error;
+    const b = await sbc().from('personal_objective_checkins').select('*').eq('organisation_id', STATE.org.id).order('created_at', { ascending:false });
+    STATE._poChk = b.error ? [] : (b.data || []); STATE._poChkMissing = !!b.error;
+  }
+  async function act(kind, oid, poid, detail){
+    try{ await sbc().from('objective_activity').insert({ organisation_id:STATE.org.id, objective_id:oid || null, personal_objective_id:poid || null, kind, detail:detail || null, actor_id:STATE.user.id }); }catch(e){}
+  }
+  const revsOf = id => (STATE._objRevAll || []).filter(r => r.objective_id === id);
+  const chkOf = id => (STATE._poChk || []).filter(r => r.personal_objective_id === id).map(r => Object.assign({}, r, { review_date:String(r.created_at).slice(0, 10) }));
+  const monitored = o => o.status === 'active';
+  const poMonitored = r => ['planned', 'in_progress'].includes(r.status);
+  const objTrack = o => monitored(o) ? track(pOf(o), o.created_at, revsOf(o.id)) : null;
+  const poTrack = r => poMonitored(r) ? track(pOf(r), r.created_at, chkOf(r.id)) : null;
+  const personName = id => { const p = (STATE.personnel || []).find(x => x.id === id); return p ? p.full_name : '—'; };
+  window.wmObjTrack = objTrack;
+
+  { const _lo = window.loadObjectives || loadObjectives;
+    window.loadObjectives = async function(){ await _lo.apply(this, arguments); await loadRev(); try{ remind(); }catch(e){} };
+    try{ loadObjectives = window.loadObjectives; }catch(e){} }
+
+  /* ------------------------------------------------------------------ register */
+  function summaryHtml(items, label){
+    const n = items.length, ok = items.filter(x => x.t.state === 'ok').length, due = items.filter(x => x.t.state === 'due').length, od = items.filter(x => x.t.state === 'overdue').length;
+    const pcts = items.map(x => x.t.pct).filter(p => p != null), avg = pcts.length ? Math.round(pcts.reduce((s, p) => s + p, 0) / pcts.length) : null;
+    return `<div class="wm-sum"><div><b>${n}</b><span>${label} monitored</span></div><div><b style="color:#17642F">${ok}</b><span>Up to date</span></div><div><b style="color:#8A5A00">${due}</b><span>Update due</span></div><div><b style="color:#A31212">${od}</b><span>Overdue</span></div><div><b>${avg == null ? '—' : avg + '%'}</b><span>Update compliance (12 periods)</span></div></div>`;
+  }
+  function renderRegister(){
+    const wrap = document.getElementById('obj-table-wrap'); if(!wrap) return;
+    if(!STATE._objRevAll){ loadRev().then(() => { if(document.getElementById('obj-table-wrap')) renderRegister(); }); }
+    const fC = (document.getElementById('obj-filter-category') || {}).value, fS = (document.getElementById('obj-filter-status') || {}).value, fU = (document.getElementById('obj-filter-upd') || {}).value;
+    const all = (STATE.objectives || []).map(o => ({ o, t:objTrack(o) }));
+    const rows = all.filter(x => (!fC || x.o.category === fC) && (!fS || x.o.status === fS) && (!fU || (x.t && x.t.state === fU)));
+    const panel = wrap.parentElement;
+    let sm = document.getElementById('obj-mon-summary'); if(!sm){ sm = document.createElement('div'); sm.id = 'obj-mon-summary'; panel.insertAdjacentElement('beforebegin', sm); }
+    sm.innerHTML = summaryHtml(all.filter(x => x.t), 'Objectives');
+    if(!rows.length){ wrap.innerHTML = `<div class="empty-state"><p>No objectives match this filter.</p></div>`; }
+    else wrap.innerHTML = `<div style="overflow-x:auto"><table><tr><th>Ref</th><th>Objective</th><th>Owner</th><th>Target</th><th>Target date</th><th>Health</th><th>Period</th><th>Last update</th><th>Update status</th><th>Last 12 periods</th><th>Status</th></tr>
+      ${rows.map(({ o, t }) => `<tr class="clickable" onclick="wmOP.open('${o.id}')">
+        <td class="mono-cell">${H(o.ref_code)}</td><td class="strong">${H(o.specific_statement.length > 60 ? o.specific_statement.slice(0, 60) + '…' : o.specific_statement)}</td>
+        <td>${H(memberName(o.owner_id))}</td><td class="mono-cell">${H(o.measurable_metric)}: ${H(o.target_value)}</td>
+        <td>${fmtDate(o.target_date)} ${dateStatusBadge(o.target_date, ['achieved', 'not_achieved', 'discontinued'].includes(o.status))}</td>
+        <td>${(typeof objHealth === 'function' && objHealth(o)) ? `<span class="ro-chip" style="background:${OBJ_HEALTH[objHealth(o)].c};">${OBJ_HEALTH[objHealth(o)].l}</span>` : ''}</td>
+        <td>${PER[pOf(o)].l}</td><td>${t && t.last ? fmtDate(t.last) : '—'}</td><td>${chip(t)}${t && t.pct != null ? ' <span style="font-size:11px;color:#667;">' + t.pct + '%</span>' : ''}</td><td>${strip(t)}</td><td>${pill(o.status)}</td></tr>`).join('')}</table></div>`;
+    let pw = document.getElementById('obj-personal-wrap'); if(!pw){ pw = document.createElement('div'); pw.id = 'obj-personal-wrap'; panel.insertAdjacentElement('afterend', pw); }
+    if(!STATE._poRows){ loadPO().then(() => { if(document.getElementById('obj-personal-wrap')) renderRegister(); }); pw.innerHTML = ''; return; }
+    if(STATE._poMissing){ pw.innerHTML = ''; return; }
+    const pr = STATE._poRows.map(r => ({ r, t:poTrack(r) }));
+    pw.innerHTML = `<div style="display:flex;justify-content:space-between;align-items:center;margin:18px 0 8px;flex-wrap:wrap;gap:8px;"><h3 style="margin:0;font-size:16px;">Personal objectives and targets</h3><button class="btn-primary btn-add" onclick="wmOP.newPO()">+ Personal objective</button></div>`
+      + summaryHtml(pr.filter(x => x.t), 'Personal objectives')
+      + `<div class="panel" style="padding:0;overflow:hidden;">${pr.length ? `<div style="overflow-x:auto"><table><tr><th>Ref</th><th>Person</th><th>Objective</th><th>Target date</th><th>Period</th><th>Last update</th><th>Update status</th><th>Last 12 periods</th><th>Status</th></tr>
+      ${pr.map(({ r, t }) => `<tr class="clickable" onclick="wmOP.openPO('${r.id}')"><td class="mono-cell">${H(r.ref_code)}</td><td>${H(personName(r.personnel_id))}</td><td class="strong">${H(r.title)}</td><td>${fmtDate(r.target_date)}</td><td>${PER[pOf(r)].l}</td><td>${t && t.last ? fmtDate(t.last) : '—'}</td><td>${chip(t)}${t && t.pct != null ? ' <span style="font-size:11px;color:#667;">' + t.pct + '%</span>' : ''}</td><td>${strip(t)}</td><td>${H(label(r.status))}</td></tr>`).join('')}</table></div>` : '<div class="empty-state"><p>No personal objectives yet.</p></div>'}</div>`;
+  }
+  window.renderObjectivesTable = renderRegister; try{ renderObjectivesTable = renderRegister; }catch(e){}
+
+  { const _r = RENDERERS.objectives;
+    RENDERERS.objectives = function(){
+      let h = _r.apply(this, arguments);
+      h = h.replace('<button class="btn-primary btn-add" onclick="toggleObjectiveForm()"',
+        '<select id="obj-filter-upd" onchange="renderObjectivesTable()"><option value="">All update statuses</option><option value="ok">Up to date</option><option value="due">Update due</option><option value="overdue">Overdue</option></select>'
+        + '<button class="btn-small ro-btn" onclick="wmOP.report()">Monitoring Report</button><button class="btn-small ro-btn" onclick="wmOP.activity()">Activity Report</button>'
+        + '<button class="btn-primary btn-add" onclick="toggleObjectiveForm()"');
+      return h;
+    }; }
+
+  /* ------------------------------------------------------------------ own pages */
+  function page(html){ const c = document.getElementById('content-root'); if(!c) return; c.innerHTML = `<div class="wm-op">${html}</div>`; try{ window.scrollTo(0, 0); c.scrollTop = 0; }catch(e){} }
+  const backBar = (extra) => `<div class="bar"><button class="btn-small" onclick="showModule('objectives')">← Back to register</button>${extra || ''}</div>`;
+  const field = (id, lab, inner, cls) => `<div class="f ${cls || ''}"><label for="${id}">${lab}</label>${inner}</div>`;
+
+  function newPage(){
+    const depts = (STATE.docDepartments || []).filter(x => x.is_active).map(x => `<option value="${x.id}">${H(x.name)}</option>`).join('');
+    page(backBar() + `<div class="card"><h2>Set a new objective or target</h2><div class="ref">SMART and ISO 6.2: measurable, monitored and backed by a plan</div></div>
+      <div class="card"><h3>Ownership</h3><div class="g">
+        ${field('np-cat', 'Category', `<select id="np-cat">${optionList(OBJECTIVE_CATEGORIES)}</select>`)}
+        ${field('np-dep', 'Department (optional)', `<select id="np-dep"><option value="">None</option>${depts}</select>`)}
+        ${field('np-own', 'Owner', `<select id="np-own">${memberOptions(STATE.user.id)}</select>`)}
+        ${field('np-proc', 'Process (optional)', `<select id="np-proc"><option value="">None</option>${(STATE.processes || []).map(p => `<option value="${p.id}">${H(p.ref_code)}: ${H(p.name)}</option>`).join('')}</select>`)}</div></div>
+      <div class="card"><h3>Specific and measurable</h3><div class="g">
+        ${field('np-spec', 'What, precisely, will be achieved?', '<textarea id="np-spec" placeholder="e.g. Reduce on-site lost-time injuries in the fabrication shop"></textarea>', 'w3')}
+        ${field('np-met', 'Metric', '<input id="np-met" placeholder="e.g. LTIFR">')}
+        ${field('np-base', 'Baseline (optional)', '<input id="np-base" placeholder="Current value">')}
+        ${field('np-tv', 'Target', '<input id="np-tv" placeholder="e.g. ≤ 0.5">')}
+        ${field('np-td', 'Target date', `<input type="date" id="np-td" value="${todayISO()}">`)}</div></div>
+      <div class="card"><h3>Achievable, relevant and the plan</h3><div class="g">
+        ${field('np-ach', 'Achievability', '<textarea id="np-ach" placeholder="Optional but recommended"></textarea>', 'w3')}
+        ${field('np-rel', 'Relevance', '<textarea id="np-rel" placeholder="e.g. Supports the OH&S Policy commitment to..."></textarea>', 'w3')}
+        ${field('np-act', 'Action plan: what will be done', '<textarea id="np-act"></textarea>', 'w3')}
+        ${field('np-res', 'Resources required', '<input id="np-res">', 'w2')}
+        ${field('np-doc', 'Checklist document (optional)', `<select id="np-doc"><option value="">None</option>${(STATE.documents || []).map(d => `<option value="${d.id}">${H(d.doc_number)}: ${H(d.title)}</option>`).join('')}</select>`)}
+        ${field('np-ev', 'How results will be evaluated', '<input id="np-ev" placeholder="e.g. Monthly LTIFR report reviewed at management review">', 'w3')}</div></div>
+      <div class="card"><h3>Monitoring</h3><div class="g">
+        ${field('np-per', 'Update period', `<select id="np-per" onchange="document.getElementById('np-pr-w').style.display=this.value==='monthly'?'none':'block'">${perOpts('monthly')}</select>`)}
+        <div class="f w2" id="np-pr-w" style="display:none"><label for="np-pr">Reason for a non-standard period (management review reference)</label><input id="np-pr" placeholder="e.g. Agreed at management review MR-2026-04"></div></div>
+        <p style="font-size:12px;color:#667;margin:10px 0 0;">The standard is a monthly update. The owner is reminded by task and email each period until the update is logged. The period can be changed to quarterly or annually where management review deems it necessary.</p></div>
+      <div class="bar"><button class="btn-primary" onclick="wmOP.create()">Set objective</button><button class="btn-small" onclick="showModule('objectives')">Cancel</button></div>`);
+  }
+
+  async function create(){
+    const g = i => (document.getElementById(i) || {}).value || '';
+    const spec = g('np-spec').trim(), met = g('np-met').trim(), tv = g('np-tv').trim(), td = g('np-td');
+    if(!spec || !met || !tv || !td){ toast('Specific statement, metric, target and target date are required: these make it SMART.', 'error'); return; }
+    const per = g('np-per') || 'monthly', reason = g('np-pr').trim();
+    if(per !== 'monthly' && reason.length < 5){ toast('Give the reason or management review reference for a non-standard update period.', 'error'); return; }
+    const payload = { organisation_id:STATE.org.id, category:g('np-cat'), department_id:g('np-dep') || null, specific_statement:spec, measurable_metric:met, baseline_value:g('np-base').trim(), target_value:tv,
+      achievability_notes:g('np-ach').trim(), relevance_notes:g('np-rel').trim(), target_date:td, action_plan:g('np-act').trim(), resources_required:g('np-res').trim(), linked_policy_document_id:g('np-doc') || null,
+      evaluation_method:g('np-ev').trim(), owner_id:g('np-own'), process_id:g('np-proc') || null, status:'active', created_by:STATE.user.id, monitoring_period:per };
+    if(per !== 'monthly'){ payload.period_changed_by = STATE.user.id; payload.period_changed_at = new Date().toISOString(); payload.period_change_reason = reason; }
+    let r = await sbc().from('objectives').insert(payload).select().single();
+    if(r.error && /monitoring_period|period_chang/i.test(r.error.message)){ delete payload.monitoring_period; delete payload.period_changed_by; delete payload.period_changed_at; delete payload.period_change_reason; r = await sbc().from('objectives').insert(payload).select().single(); if(!r.error) toast('Saved. Run the R104 SQL so the monitoring period is stored.', 'error'); }
+    if(r.error){ toast('Could not set objective: ' + r.error.message, 'error'); return; }
+    await act('created', r.data.id, null, `Created with a ${PER[per].l.toLowerCase()} update period`);
+    await loadObjectives(); updateNavBadges(); toast(`${r.data.ref_code} set.`, 'success'); openPage(r.data.id);
+  }
+
+  async function openPage(id){
+    const o = (STATE.objectives || []).find(x => x.id === id); if(!o) return;
+    if(!STATE._objRevAll) await loadRev();
+    let acts = []; { const a = await sbc().from('objective_activity').select('*').eq('objective_id', id).order('created_at', { ascending:false }).limit(200); acts = a.error ? [] : (a.data || []); }
+    const revs = revsOf(id), t = objTrack(o), per = pOf(o), linkedDoc = o.linked_policy_document_id ? documentById(o.linked_policy_document_id) : null;
+    const tasks = (STATE.tasks || []).filter(x => x.linked_type === 'objective' && x.linked_id === id);
+    const canEdit = true, curLab = pLab(per, pStart(per, new Date()));
+    page(backBar(`<button class="btn-small" onclick="printObjective('${id}')">Print / PDF</button><button class="btn-small" onclick="prefillTaskFromObjective('${id}')">+ Action task</button>`)
+      + `<div class="card"><div class="ref">${H(o.ref_code)} · ${H(label(o.category))}${o.department ? ' · ' + H(o.department) : ''}</div><h2>${H(o.specific_statement)}</h2>
+        <div class="kv" style="margin-top:12px"><div><b>Metric → Target</b>${H(o.measurable_metric)} → ${H(o.target_value)}${o.baseline_value ? ' (from ' + H(o.baseline_value) + ')' : ''}</div><div><b>Target date</b>${fmtDate(o.target_date)}</div><div><b>Owner</b>${H(memberName(o.owner_id))}</div><div><b>Status</b>${pill(o.status)}</div>
+        <div><b>Update period</b>${PER[per].l}</div><div><b>Update status</b>${chip(t)}${t && t.pct != null ? ' ' + t.pct + '%' : ''}</div><div><b>Last update</b>${t && t.last ? fmtDate(t.last) : '—'}</div><div><b>Next update</b>${t ? H(t.next) : '—'}</div></div></div>`
+      + (monitored(o) ? `<div class="card"><h3>Update for ${H(curLab)}</h3><div class="g">
+          ${field('up-val', 'Current value', `<input id="up-val" placeholder="e.g. 0.7 against target ${H(o.target_value)}">`)}
+          ${field('up-rate', 'Progress', `<select id="up-rate">${optionList(OBJECTIVE_PROGRESS, 'on_track')}</select>`)}
+          ${field('up-com', 'Commentary and evidence', '<textarea id="up-com" placeholder="What changed, evidence reference, actions needed"></textarea>', 'w3')}</div>
+          <div class="bar" style="margin:12px 0 0"><button class="btn-primary" onclick="wmOP.update('${id}')">Log update</button></div></div>` : '')
+      + `<div class="card"><h3>Update compliance: last ${t ? t.cells.length : 0} period${t && t.cells.length === 1 ? '' : 's'}</h3>${t ? `<div style="overflow-x:auto"><table><tr>${t.cells.map(c => `<th>${H(c.lab)}</th>`).join('')}</tr><tr>${t.cells.map(c => `<td style="text-align:center;font-size:12px;color:${c.done ? '#17642F' : c.cur ? '#8A5A00' : '#A31212'};font-weight:700;">${c.done ? 'Updated<br><span style="font-weight:400;color:#667">' + H(memberName(c.recs[0].reviewed_by)) + '<br>' + fmtDate(String(c.recs[0].review_date).slice(0, 10)) + '</span>' : c.cur ? 'Due' : 'Missed'}</td>`).join('')}</tr></table></div><p style="font-size:12px;color:#667;margin:8px 0 0;">Compliance ${t.pct == null ? '—' : t.pct + '%'} of completed periods updated.</p>` : '<p style="font-size:13px;color:#667;">Monitoring applies while the objective is Active.</p>'}</div>`
+      + `<div class="card"><h3>Monitoring period</h3><div class="g">${field('mp-per', 'Update period', `<select id="mp-per">${perOpts(per)}</select>`)}${field('mp-reason', 'Reason or management review reference (required to change)', '<input id="mp-reason" placeholder="e.g. Agreed at management review MR-2026-04">', 'w2')}</div>
+        <div class="bar" style="margin:12px 0 0"><button class="btn-small primary" onclick="wmOP.setPeriod('${id}')">Change period</button>${o.period_changed_at ? `<span style="font-size:12px;color:#667;">Last changed ${fdt(o.period_changed_at)} by ${H(memberName(o.period_changed_by))}${o.period_change_reason ? ': ' + H(o.period_change_reason) : ''}</span>` : ''}</div></div>`
+      + `<div class="card"><h3>Plan to achieve it</h3><p style="font-size:13px;margin:0 0 6px;">${H(o.action_plan || 'No action plan recorded.')}</p>${o.resources_required ? `<p style="font-size:12.5px;color:#667;margin:0 0 4px;"><b>Resources:</b> ${H(o.resources_required)}</p>` : ''}${o.evaluation_method ? `<p style="font-size:12.5px;color:#667;margin:0 0 4px;"><b>Evaluated by:</b> ${H(o.evaluation_method)}</p>` : ''}${o.relevance_notes ? `<p style="font-size:12.5px;color:#667;margin:0 0 4px;"><b>Relevance:</b> ${H(o.relevance_notes)}</p>` : ''}${o.achievability_notes ? `<p style="font-size:12.5px;color:#667;margin:0 0 4px;"><b>Achievability:</b> ${H(o.achievability_notes)}</p>` : ''}
+        ${linkedDoc ? `<p style="font-size:12.5px;"><a href="#" onclick="showModule('documents');setTimeout(()=>openDocumentDetail('${linkedDoc.id}'),0);return false;" style="color:var(--red)">${H(linkedDoc.doc_number)}: ${H(linkedDoc.title)} →</a></p>` : ''}
+        ${tasks.length ? `<div style="margin-top:8px">${tasks.map(x => `<span class="linked-task-chip">${H(x.title)}: ${pill(x.status)}</span>`).join('')}</div>` : ''}
+        <div class="bar" style="margin:12px 0 0"><select id="od-status">${OBJECTIVE_STATUSES.map(s => `<option value="${s}" ${o.status === s ? 'selected' : ''}>${label(s)}</option>`).join('')}</select><button class="btn-small primary" onclick="wmOP.setStatus('${id}')">Update status</button></div></div>`
+      + `<div class="card"><h3>Update history</h3>${revs.length ? `<div style="overflow-x:auto"><table><tr><th>Period</th><th>Date</th><th>Progress</th><th>Value</th><th>Commentary</th><th>Logged by</th><th>Logged at</th></tr>${revs.map(r => `<tr><td>${H(r.period_label || pLab(per, pStart(per, pd(r.review_date))))}</td><td>${fmtDate(String(r.review_date).slice(0, 10))}</td><td>${H(label(r.progress_rating))}</td><td>${H(r.current_value || '—')}</td><td>${H(r.commentary || '—')}</td><td>${H(memberName(r.reviewed_by))}</td><td>${fdt(r.created_at)}</td></tr>`).join('')}</table></div>` : '<p style="font-size:13px;color:#667;">No updates logged yet.</p>'}</div>`
+      + `<div class="card"><h3>Activity</h3>${acts.length ? `<div style="overflow-x:auto"><table><tr><th>When</th><th>Who</th><th>Action</th><th>Detail</th></tr>${acts.map(a => `<tr><td>${fdt(a.created_at)}</td><td>${H(memberName(a.actor_id))}</td><td>${H(label(a.kind))}</td><td>${H(a.detail || '')}</td></tr>`).join('')}</table></div>` : '<p style="font-size:13px;color:#667;">No activity recorded yet. Activity is recorded from Release 104.</p>'}</div>`);
+  }
+
+  async function update(id){
+    const o = (STATE.objectives || []).find(x => x.id === id); if(!o) return; const per = pOf(o), lab = pLab(per, pStart(per, new Date()));
+    const val = (document.getElementById('up-val') || {}).value || '', com = (document.getElementById('up-com') || {}).value || '', rate = (document.getElementById('up-rate') || {}).value || 'on_track';
+    if(!val.trim() && !com.trim()){ toast('Enter the current value or a commentary for this update.', 'error'); return; }
+    const row = { organisation_id:STATE.org.id, objective_id:id, current_value:val.trim(), progress_rating:rate, commentary:com.trim(), reviewed_by:STATE.user.id, period_label:lab };
+    let r = await sbc().from('objective_reviews').insert(row);
+    if(r.error && /period_label/i.test(r.error.message)){ delete row.period_label; r = await sbc().from('objective_reviews').insert(row); }
+    if(r.error){ toast('Could not log update: ' + r.error.message, 'error'); return; }
+    await act('update', id, null, `${lab}: ${label(rate)}${val.trim() ? ', value ' + val.trim() : ''}`);
+    await loadObjectives(); toast('Update logged for ' + lab + '.', 'success'); openPage(id);
+  }
+  async function setPeriod(id){
+    const o = (STATE.objectives || []).find(x => x.id === id); if(!o) return; const np = (document.getElementById('mp-per') || {}).value, reason = ((document.getElementById('mp-reason') || {}).value || '').trim();
+    if(np === pOf(o)){ toast('The update period is already ' + PER[np].l.toLowerCase() + '.', 'error'); return; }
+    if(reason.length < 5){ toast('Give the reason or management review reference for changing the period.', 'error'); return; }
+    const { error } = await sbc().from('objectives').update({ monitoring_period:np, period_changed_by:STATE.user.id, period_changed_at:new Date().toISOString(), period_change_reason:reason }).eq('id', id);
+    if(error){ toast('Could not change the period: ' + error.message + (/monitoring_period|period_chang/i.test(error.message) ? ' (run the R104 SQL first)' : ''), 'error'); return; }
+    await act('period_changed', id, null, `${PER[pOf(o)].l} to ${PER[np].l}: ${reason}`); await loadObjectives(); toast('Update period changed.', 'success'); openPage(id);
+  }
+  async function setStatus(id){
+    const o = (STATE.objectives || []).find(x => x.id === id); const st = (document.getElementById('od-status') || {}).value; if(!o || !st || st === o.status) return;
+    const { error } = await sbc().from('objectives').update({ status:st }).eq('id', id); if(error){ toast('Could not update status: ' + error.message, 'error'); return; }
+    await act('status_changed', id, null, `${label(o.status)} to ${label(st)}`); await loadObjectives(); updateNavBadges(); openPage(id);
+  }
+
+  /* ---- personal objectives ---- */
+  function newPO(){
+    const people = (STATE.personnel || []).filter(p => p.status !== 'inactive' && p.status !== 'archived').sort((a, b) => String(a.full_name).localeCompare(String(b.full_name)));
+    page(backBar() + `<div class="card"><h2>New personal objective</h2><div class="ref">Agreed with the individual, usually through an appraisal</div></div><div class="card"><div class="g">
+      ${field('pn-p', 'Person', `<select id="pn-p"><option value="">Choose…</option>${people.map(p => `<option value="${p.id}">${H(p.full_name)}</option>`).join('')}</select>`)}
+      ${field('pn-t', 'Personal objective', '<input id="pn-t" maxlength="200">', 'w2')}
+      ${field('pn-m', 'How it is measured', '<input id="pn-m" maxlength="500">', 'w2')}
+      ${field('pn-d', 'Target date', `<input type="date" id="pn-d" value="${isoD(new Date(Date.now() + 365 * 864e5))}">`)}
+      ${field('pn-per', 'Update period', `<select id="pn-per">${perOpts('monthly')}</select>`)}</div>
+      <div class="bar" style="margin:14px 0 0"><button class="btn-primary" onclick="wmOP.createPO()">Save</button><button class="btn-small" onclick="showModule('objectives')">Cancel</button></div></div>`);
+  }
+  async function createPO(){
+    const g = i => (document.getElementById(i) || {}).value || '';
+    if(!g('pn-p') || !g('pn-t').trim()){ toast('Choose the person and describe the objective.', 'error'); return; }
+    const row = { organisation_id:STATE.org.id, personnel_id:g('pn-p'), title:g('pn-t').trim(), measure:g('pn-m').trim() || null, target_date:g('pn-d') || null, created_by:STATE.user.id, monitoring_period:g('pn-per') || 'monthly' };
+    let r = await sbc().from('personal_objectives').insert(row).select().single();
+    if(r.error && /monitoring_period/i.test(r.error.message)){ delete row.monitoring_period; r = await sbc().from('personal_objectives').insert(row).select().single(); }
+    if(r.error){ toast('Could not save: ' + r.error.message, 'error'); return; }
+    await act('created', null, r.data.id, 'Personal objective created'); await loadPO(); toast('Personal objective added.', 'success'); openPO(r.data.id);
+  }
+  async function openPO(id){
+    if(!STATE._poRows) await loadPO(); const r = (STATE._poRows || []).find(x => x.id === id); if(!r) return;
+    let acts = []; { const a = await sbc().from('objective_activity').select('*').eq('personal_objective_id', id).order('created_at', { ascending:false }).limit(200); acts = a.error ? [] : (a.data || []); }
+    const per = pOf(r), t = poTrack(r), ck = chkOf(id), curLab = pLab(per, pStart(per, new Date()));
+    page(backBar() + `<div class="card"><div class="ref">${H(r.ref_code)} · Personal objective</div><h2>${H(r.title)}</h2><div class="kv" style="margin-top:12px"><div><b>Person</b>${H(personName(r.personnel_id))}</div><div><b>Measure</b>${H(r.measure || '—')}</div><div><b>Target date</b>${fmtDate(r.target_date)}</div><div><b>Status</b>${H(label(r.status))}</div><div><b>Update period</b>${PER[per].l}</div><div><b>Update status</b>${chip(t)}${t && t.pct != null ? ' ' + t.pct + '%' : ''}</div></div></div>`
+      + (poMonitored(r) ? `<div class="card"><h3>Update for ${H(curLab)}</h3><div class="g">${field('pu-st', 'Status', `<select id="pu-st">${[['planned', 'Planned'], ['in_progress', 'In progress'], ['achieved', 'Achieved'], ['not_achieved', 'Not achieved']].map(s => `<option value="${s[0]}" ${r.status === s[0] ? 'selected' : ''}>${s[1]}</option>`).join('')}</select>`)}${field('pu-n', 'Progress and evidence', `<textarea id="pu-n"></textarea>`, 'w3')}</div><div class="bar" style="margin:12px 0 0"><button class="btn-primary" onclick="wmOP.updatePO('${id}')">Log update</button></div></div>` : '')
+      + `<div class="card"><h3>Update compliance</h3>${t ? `<div style="overflow-x:auto"><table><tr>${t.cells.map(c => `<th>${H(c.lab)}</th>`).join('')}</tr><tr>${t.cells.map(c => `<td style="text-align:center;font-weight:700;color:${c.done ? '#17642F' : c.cur ? '#8A5A00' : '#A31212'}">${c.done ? 'Updated' : c.cur ? 'Due' : 'Missed'}</td>`).join('')}</tr></table></div>` : '<p style="font-size:13px;color:#667;">Monitoring applies while the objective is Planned or In progress.</p>'}</div>`
+      + `<div class="card"><h3>Monitoring period</h3><div class="g">${field('mp-per', 'Update period', `<select id="mp-per">${perOpts(per)}</select>`)}${field('mp-reason', 'Reason or management review reference', '<input id="mp-reason">', 'w2')}</div><div class="bar" style="margin:12px 0 0"><button class="btn-small primary" onclick="wmOP.setPeriodPO('${id}')">Change period</button></div></div>`
+      + `<div class="card"><h3>Update history</h3>${ck.length ? `<table><tr><th>Period</th><th>Status</th><th>Note</th><th>Logged by</th><th>Logged at</th></tr>${ck.map(c => `<tr><td>${H(c.period_label || '')}</td><td>${H(label(c.status || ''))}</td><td>${H(c.note || '')}</td><td>${H(memberName(c.updated_by))}</td><td>${fdt(c.created_at)}</td></tr>`).join('')}</table>` : `<p style="font-size:13px;color:#667;">${STATE._poChkMissing ? 'Run the R104 SQL to record updates.' : 'No updates logged yet.'}</p>`}</div>`
+      + `<div class="card"><h3>Activity</h3>${acts.length ? `<table><tr><th>When</th><th>Who</th><th>Action</th><th>Detail</th></tr>${acts.map(a => `<tr><td>${fdt(a.created_at)}</td><td>${H(memberName(a.actor_id))}</td><td>${H(label(a.kind))}</td><td>${H(a.detail || '')}</td></tr>`).join('')}</table>` : '<p style="font-size:13px;color:#667;">No activity recorded yet.</p>'}</div>`);
+  }
+  async function updatePO(id){
+    const r = (STATE._poRows || []).find(x => x.id === id); if(!r) return; const per = pOf(r), lab = pLab(per, pStart(per, new Date()));
+    const st = (document.getElementById('pu-st') || {}).value, n = ((document.getElementById('pu-n') || {}).value || '').trim();
+    if(!n){ toast('Enter the progress for this period.', 'error'); return; }
+    const c = await sbc().from('personal_objective_checkins').insert({ organisation_id:STATE.org.id, personal_objective_id:id, personnel_id:r.personnel_id, period_label:lab, status:st, note:n, updated_by:STATE.user.id });
+    if(c.error){ toast('Could not log update: ' + c.error.message + (/relation|does not exist|schema cache/i.test(c.error.message) ? ' (run the R104 SQL first)' : ''), 'error'); return; }
+    await sbc().from('personal_objectives').update({ status:st, progress_notes:n }).eq('id', id);
+    await act('update', null, id, `${lab}: ${label(st)}`); await loadPO(); toast('Update logged for ' + lab + '.', 'success'); openPO(id);
+  }
+  async function setPeriodPO(id){
+    const r = (STATE._poRows || []).find(x => x.id === id); if(!r) return; const np = (document.getElementById('mp-per') || {}).value, reason = ((document.getElementById('mp-reason') || {}).value || '').trim();
+    if(np === pOf(r)){ toast('The update period is already ' + PER[np].l.toLowerCase() + '.', 'error'); return; } if(reason.length < 5){ toast('Give the reason or management review reference.', 'error'); return; }
+    const { error } = await sbc().from('personal_objectives').update({ monitoring_period:np }).eq('id', id); if(error){ toast('Could not change the period: ' + error.message, 'error'); return; }
+    await act('period_changed', null, id, `${PER[pOf(r)].l} to ${PER[np].l}: ${reason}`); await loadPO(); toast('Update period changed.', 'success'); openPO(id);
+  }
+
+  /* ------------------------------------------------------------------ reports */
+  function complianceTable(items, personal){
+    const head = personal ? ['Ref', 'Person', 'Objective', 'Period', 'Last update', 'Update status', 'Compliance'] : ['Ref', 'Objective', 'Owner', 'Period', 'Last update', 'Update status', 'Compliance'];
+    const rows = items.map(({ o, t }) => { const nm = personal ? [H(o.ref_code), H(personName(o.personnel_id)), H(o.title)] : [H(o.ref_code), H(o.specific_statement), H(memberName(o.owner_id))];
+      return nm.concat([PER[pOf(o)].l, t.last ? fmtDate(t.last) : '—', t.state === 'ok' ? 'Up to date' : t.state === 'due' ? 'Update due' : 'Overdue', t.pct == null ? '—' : t.pct + '%']); });
+    return printTable(head, rows);
+  }
+  function monthly(items){
+    const labs = []; const n = new Date(); for(let i = 11; i >= 0; i--) labs.push(new Date(n.getFullYear(), n.getMonth() - i, 1));
+    const head = ['Ref'].concat(labs.map(d => MON[d.getMonth()] + ' ' + String(d.getFullYear()).slice(2)));
+    const rows = items.map(({ o, t }) => [H(o.ref_code)].concat(labs.map(d => { const per = pOf(o); const c = t.cells.find(x => isoD(x.s) === isoD(pStart(per, d))); if(!c) return '·'; const first = isoD(pStart(per, d)) === isoD(c.s) && (per === 'monthly' || d.getMonth() === c.s.getMonth()); return !first ? '' : c.done ? 'Yes' : c.cur ? 'Due' : 'No'; })));
+    return printTable(head, rows);
+  }
+  async function report(){
+    if(!STATE._objRevAll) await loadRev(); if(!STATE._poRows) await loadPO();
+    const oi = (STATE.objectives || []).map(o => ({ o, t:objTrack(o) })).filter(x => x.t), pi = (STATE._poRows || []).map(o => ({ o, t:poTrack(o) })).filter(x => x.t);
+    const all = oi.concat(pi), ok = all.filter(x => x.t.state === 'ok').length, od = all.filter(x => x.t.state === 'overdue').length, due = all.filter(x => x.t.state === 'due').length;
+    const pcts = all.map(x => x.t.pct).filter(p => p != null), avg = pcts.length ? Math.round(pcts.reduce((s, p) => s + p, 0) / pcts.length) : null;
+    const meta = [['Organisation', H(STATE.org.name)], ['Report date', fmtDate(todayISO())], ['Objectives monitored', oi.length], ['Personal objectives monitored', pi.length], ['Up to date', ok], ['Update due', due], ['Overdue', od], ['Update compliance', avg == null ? '—' : avg + '%']];
+    let body = '<p style="font-size:12px">This report supports ISO 9.3.2 management review: it shows whether each objective and target has been updated in every monitoring period, who updated it and when. The standard period is monthly; quarterly or annual periods apply only where changed at management review.</p>';
+    body += printSectionTitle('Objectives and targets: update compliance') + (oi.length ? complianceTable(oi, false) : '<p>None.</p>');
+    body += printSectionTitle('Objectives and targets: last 12 months') + (oi.length ? monthly(oi) : '');
+    if(pi.length){ body += printSectionTitle('Personal objectives: update compliance') + complianceTable(pi, true) + printSectionTitle('Personal objectives: last 12 months') + monthly(pi); }
+    const weak = all.filter(x => x.t.state === 'overdue').map(x => [H(x.o.ref_code), H(x.o.specific_statement || x.o.title), H(x.o.owner_id ? memberName(x.o.owner_id) : personName(x.o.personnel_id))]);
+    if(weak.length) body += printSectionTitle('Opportunities for Improvement: overdue updates') + printTable(['Ref', 'Objective', 'Owner'], weak);
+    printRecord('Objectives and Targets: Monitoring and Update Compliance Report', 'OBJ-MON-' + todayISO(), meta, body, null, 'objectives');
+  }
+  async function activity(){
+    const from = isoD(new Date(Date.now() - 90 * 864e5)), to = todayISO();
+    page(backBar('<button class="btn-small" onclick="wmOP.printActivity()">Print / PDF</button>') + `<div class="card"><h2>Objectives activity report</h2><div class="ref">Who created, updated or changed objectives, and when</div><div class="bar" style="margin:12px 0 0"><label>From <input type="date" id="ac-f" value="${from}"></label><label>To <input type="date" id="ac-t" value="${to}"></label><button class="btn-small primary" onclick="wmOP.loadActivity()">Show</button></div></div><div class="card" id="ac-out">Loading…</div>`);
+    loadActivity();
+  }
+  async function actRows(){
+    const f = (document.getElementById('ac-f') || {}).value, t = (document.getElementById('ac-t') || {}).value;
+    let q = sbc().from('objective_activity').select('*').eq('organisation_id', STATE.org.id).order('created_at', { ascending:false }).limit(2000);
+    if(f) q = q.gte('created_at', f + 'T00:00:00'); if(t) q = q.lte('created_at', t + 'T23:59:59');
+    const { data, error } = await q; if(error) return { error:error.message, rows:[] };
+    const ref = a => { if(a.objective_id){ const o = (STATE.objectives || []).find(x => x.id === a.objective_id); return o ? o.ref_code : 'Objective'; } const p = (STATE._poRows || []).find(x => x.id === a.personal_objective_id); return p ? p.ref_code : 'Personal'; };
+    return { rows:(data || []).map(a => [fdt(a.created_at), H(memberName(a.actor_id)), H(ref(a)), H(label(a.kind)), H(a.detail || '')]) };
+  }
+  async function loadActivity(){
+    if(!STATE._poRows) await loadPO(); const r = await actRows(); const out = document.getElementById('ac-out'); if(!out) return;
+    out.innerHTML = r.error ? `<p style="color:#A31212">${H(r.error)}${/relation|does not exist|schema cache/i.test(r.error) ? ' Run the R104 SQL first.' : ''}</p>` : (r.rows.length ? `<div style="overflow-x:auto"><table><tr><th>When</th><th>Who</th><th>Record</th><th>Action</th><th>Detail</th></tr>${r.rows.map(x => `<tr>${x.map(c => `<td>${c}</td>`).join('')}</tr>`).join('')}</table></div>` : '<p>No activity in this period.</p>');
+  }
+  async function printActivity(){
+    const r = await actRows(); const f = (document.getElementById('ac-f') || {}).value, t = (document.getElementById('ac-t') || {}).value;
+    printRecord('Objectives and Targets: Activity Report', 'OBJ-ACT-' + todayISO(), [['Organisation', H(STATE.org.name)], ['From', f ? fmtDate(f) : '—'], ['To', t ? fmtDate(t) : '—'], ['Entries', r.rows.length]], printTable(['When', 'Who', 'Record', 'Action', 'Detail'], r.rows), null, 'objectives');
+  }
+
+  window.printObjective = async function(id){
+    const o = (STATE.objectives || []).find(x => x.id === id); if(!o) return; if(!STATE._objRevAll) await loadRev();
+    const revs = revsOf(id), t = objTrack(o), per = pOf(o);
+    const a = await sbc().from('objective_activity').select('*').eq('objective_id', id).order('created_at', { ascending:false }).limit(200);
+    const meta = [['Category', label(o.category)], ['Department', o.department || '—'], ['Metric → Target', `${H(o.measurable_metric)} → ${H(o.target_value)}${o.baseline_value ? ' (from ' + H(o.baseline_value) + ')' : ''}`], ['Target date', fmtDate(o.target_date)], ['Owner', memberName(o.owner_id)], ['Status', label(o.status)],
+      ['Update period', PER[per].l], ['Update status', t ? (t.state === 'ok' ? 'Up to date' : t.state === 'due' ? 'Update due' : 'Overdue') : 'Not monitored'], ['Update compliance', t && t.pct != null ? t.pct + '%' : '—']];
+    let body = `<p><b>Action plan</b><br>${H(o.action_plan || 'No action plan recorded.')}</p>`;
+    if(o.relevance_notes) body += `<p style="margin-top:8px;"><b>Relevance:</b> ${H(o.relevance_notes)}</p>`; if(o.achievability_notes) body += `<p style="margin-top:8px;"><b>Achievability:</b> ${H(o.achievability_notes)}</p>`;
+    if(o.resources_required) body += `<p style="margin-top:8px;"><b>Resources:</b> ${H(o.resources_required)}</p>`; if(o.evaluation_method) body += `<p style="margin-top:8px;"><b>Evaluated by:</b> ${H(o.evaluation_method)}</p>`;
+    if(t) body += printSectionTitle('Update compliance by period') + printTable(['Period', 'Updated', 'By', 'Date'], t.cells.map(c => [H(c.lab), c.done ? 'Yes' : c.cur ? 'Due' : 'No', c.recs[0] ? H(memberName(c.recs[0].reviewed_by)) : '—', c.recs[0] ? fmtDate(String(c.recs[0].review_date).slice(0, 10)) : '—']));
+    if(revs.length) body += printSectionTitle('Updates') + printTable(['Period', 'Date', 'Progress', 'Value', 'Commentary', 'By'], revs.map(r => [H(r.period_label || ''), fmtDate(String(r.review_date).slice(0, 10)), H(label(r.progress_rating)), H(r.current_value || '—'), H(r.commentary || '—'), H(memberName(r.reviewed_by))]));
+    if(!a.error && (a.data || []).length) body += printSectionTitle('Activity') + printTable(['When', 'Who', 'Action', 'Detail'], a.data.map(x => [fdt(x.created_at), H(memberName(x.actor_id)), H(label(x.kind)), H(x.detail || '')]));
+    printRecord('Objective Record', o.ref_code, meta, body, null, 'objectives');
+  };
+
+  /* ------------------------------------------------------------------ page routing + management review */
+  window.openObjectiveDetail = id => openPage(id);
+  window.toggleObjectiveForm = () => newPage();
+  window.wmOP = { open:openPage, new:newPage, create, update, setPeriod, setStatus, newPO, createPO, openPO, updatePO, setPeriodPO, report, activity, loadActivity, printActivity };
+  window.wmObjMrExtra = function(){
+    const oi = (STATE.objectives || []).map(o => ({ o, t:objTrack(o) })).filter(x => x.t); if(!oi.length) return '';
+    const ok = oi.filter(x => x.t.state === 'ok').length, od = oi.filter(x => x.t.state === 'overdue').length, pcts = oi.map(x => x.t.pct).filter(p => p != null), avg = pcts.length ? Math.round(pcts.reduce((s, p) => s + p, 0) / pcts.length) : null;
+    return `<div style="margin-top:10px;font-size:12.5px;"><b>Monitoring:</b> ${ok} of ${oi.length} objectives updated this period, ${od} overdue, update compliance ${avg == null ? '—' : avg + '%'} over the last 12 periods. <a href="#" onclick="wmOP.report();return false;" style="color:var(--red)">Print monitoring report</a></div>`;
+  };
+
+  /* ------------------------------------------------------------------ owner reminders as tasks (the daily email service sends the emails) */
+  async function remind(){
+    if(!STATE.user || !STATE.org || STATE._objRemindedAt && Date.now() - STATE._objRemindedAt < 3600000) return; STATE._objRemindedAt = Date.now();
+    if(!STATE._objRevAll) await loadRev(); const mine = (STATE.objectives || []).filter(o => o.owner_id === STATE.user.id && monitored(o));
+    let made = 0; const tasks = STATE.tasks || [];
+    for(const o of mine){
+      const per = pOf(o), t = objTrack(o); if(!t || t.state === 'ok') continue; if(new Date(o.created_at) >= pStart(per, new Date())) continue;
+      const lab = pLab(per, pStart(per, new Date())), title = `Update objective ${o.ref_code}: ${lab}`;
+      if(tasks.some(x => x.title === title && x.linked_id === o.id)) continue;
+      const due = t.state === 'overdue' ? isoD(new Date(Date.now() + 3 * 864e5)) : isoD(pEnd(per, pStart(per, new Date())));
+      const { error } = await sbc().from('tasks').insert({ organisation_id:STATE.org.id, title, description:`Log the ${PER[per].l.toLowerCase()} update for this objective. Open the objective and press Log update.`, linked_type:'objective', linked_id:o.id, assignee_id:STATE.user.id, due_date:due, priority:t.state === 'overdue' ? 'high' : 'medium', created_by:STATE.user.id });
+      if(!error) made++;
+    }
+    if(made){ try{ await loadTasks(); updateNavBadges(); }catch(e){} toast(`${made} objective update${made === 1 ? ' is' : 's are'} due. A task was added for each.`, 'success'); }
+  }
+})();
 </script>
 </body>
 </html>
