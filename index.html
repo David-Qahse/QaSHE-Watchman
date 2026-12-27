@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<meta name="wm-release" content="R105 2026-12-27"><meta charset="UTF-8">
+<meta name="wm-release" content="R107 2026-12-27"><meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>QaSHE Watchman</title>
 <link rel="manifest" href="manifest.json">
@@ -21538,7 +21538,7 @@ function renderAdminTeam(){
           ${adminInviteModules().map(m => `
             <div style="display:flex; align-items:center; gap:8px;">
               <input type="checkbox" class="admin-inv-module-cb" value="${m.key}" id="admin-inv-mod-${m.key}" style="width:auto;">
-              <label for="admin-inv-mod-${m.key}" style="text-transform:none; font-family:Arial,Helvetica,sans-serif; font-size:12.5px; color:var(--text-dim);">${m.label}</label>
+              <label for="admin-inv-mod-${m.key}" style="text-transform:none; font-family:Arial,Helvetica,sans-serif; font-size:12.5px; color:var(--text-dim);">${m.label}${window.wmDepHint ? window.wmDepHint(m.key) : ''}</label>
             </div>
           `).join('')}
         </div>
@@ -21664,7 +21664,7 @@ window.toggleAdminMemberEdit = function(userId){
           ${adminInviteModules().map(mod => `
             <div style="display:flex; align-items:center; gap:8px;">
               <input type="checkbox" class="admin-edit-module-cb-${userId}" value="${mod.key}" id="admin-edit-mod-${userId}-${mod.key}" style="width:auto;" ${currentModules.includes(mod.key)?'checked':''}>
-              <label for="admin-edit-mod-${userId}-${mod.key}" style="text-transform:none; font-family:Arial,Helvetica,sans-serif; font-size:12.5px; color:var(--text-dim);">${mod.label}</label>
+              <label for="admin-edit-mod-${userId}-${mod.key}" style="text-transform:none; font-family:Arial,Helvetica,sans-serif; font-size:12.5px; color:var(--text-dim);">${mod.label}${window.wmDepHint ? window.wmDepHint(mod.key) : ''}</label>
             </div>
           `).join('')}
         </div>
@@ -42858,7 +42858,9 @@ window.WMTutorial = { open, lessons: () => Object.keys(window.WMLESSONS || {}), 
   { const _t=toggleAdminMemberEdit; toggleAdminMemberEdit=window.toggleAdminMemberEdit=function(userId){
       const r=_t.apply(this,arguments); const m=(STATE.members||[]).find(x=>x.user_id===userId);
       if(m && !(m.module_access||[]).includes(WM_CAL) && m.role!=='admin'){
-        NEWG.forEach(k=>{ const cb=document.getElementById('admin-edit-mod-'+userId+'-'+k); if(cb) cb.checked=true; }); }
+        NEWG.forEach(k=>{ const cb=document.getElementById('admin-edit-mod-'+userId+'-'+k); if(cb) cb.checked=true; });
+        /* R106: a Manager saved before the access marker sees every module today, so show every module ticked; saving then never strips access by accident */
+        if(m.role==='manager') document.querySelectorAll('.admin-edit-module-cb-'+userId).forEach(cb=>{ cb.checked=true; }); }
       return r; }; }
 })();
 
@@ -57327,6 +57329,8 @@ W.asset_watchman.ask = 'Can you show a client how the condition of their equipme
     ['R99','2026-12-08','Training: upload of proof restored on every training record','The upload button for certificates and proof of attendance had disappeared from training records that are marked internal (including older records captured before the internal and external split). Every training record now has a Supporting documents and proof of attendance section where documents can be uploaded and viewed.',['training'],LIVE],
     ['R100','2026-12-08','Assets: equipment groups for fire fighting equipment and first aid boxes','Fire fighting equipment, first aid boxes and similar multiple-item equipment are now loaded as one group, with one line in the Assets register. Each group has its own register sectioned by type, an item page with photo, one generic QR code, and a single inspection that lists every item and forces each to be inspected. Every deviation raises a nonconformance that is linked to the inspection report. Register and report can be viewed or printed as PDF. Run the Release 100 SQL.',['assets'],LIVE],
     ['R101','2026-12-08','Sales Management: edit the visit notes after the visit','When a call is edited after the visit, the notes on what happened at the visit can now be changed or added to. The notes are spell-checked the same way as the other call fields.',['sales'],LIVE],
+    ['R107','2026-12-27','Watchman training attendance: tutorial and module videos, certificates, matrix and an automatic training plan','The Complete Tutorial button now shows on the Overview page only; each module keeps its own Module Training button. Attendance is recorded as a person watches the Complete Tutorial or a module video, and a certificate of attendance is issued once 90% has been watched. Each person\'s Personnel record has a Watchman training section, the Competence Matrix shows a Watchman training matrix, and the results appear in the Training register. The Training module prepares a training plan automatically: the Complete Tutorial for everyone and the module videos for the modules each person is allocated, with one month to complete. An administrator can change the completion date. Needs the R107 SQL.',['training','personnel'],LIVE],
+    ['R106','2026-12-27','Module access: clearer dependencies when ticking modules for a person','When you invite someone or edit their module access, modules that depend on another now say so. Customer Relationship Management needs Customers, Project Management needs Tasks, and Information Security Incidents needs Nonconformances: the prerequisite is ticked for you, and unticking it also unticks what depends on it. Business Planning, Educational Institution Compliance and Disciplinary Action show who they are for (Managers, with Management Review or Personnel). Managers who were set up before the access marker now open with every module ticked, so saving never removes access by accident. The Group QaSHE CG Admin Console follows the same rules and now saves people with the same access marker as this screen, so ticks are honoured consistently whichever screen you use.',['administration'],LIVE],
     ['R105','2026-12-27','New narrated training videos: Complete Tutorial and every module lesson','The Complete Watchman Tutorial (51 minutes) and all 54 module training lessons are now narrated videos in the Watchman house style with captions and a chapter list, filled with generic demonstration data. Watch the Complete Tutorial from the sign-in page, the Help menu or the tutorial buttons, and each module lesson from the module header, training sessions and the Disciplinary page. If a video is not yet available the interactive presentation opens instead. The videos cover all releases up to R104, including the new Objectives monitoring cycle, Document registers A1 and A2, Assets groups, Supplier approval, Disciplinary documents, Training uploads and Sales Management.',['training','documents','objectives'],LIVE],
     ['R104','2026-12-17','Objectives and targets: monthly monitoring, own pages, compliance register, and print options everywhere','Every objective and target has a monitoring period: monthly as standard, quarterly or annually only through a logged change at management review. Owners are reminded by task and email until the update is logged. The register shows update compliance and the last 12 periods, and a monitoring report and activity report can be printed and linked to management review. New and existing objectives open on their own page. Personal objectives follow the same cycle. Every print in the app now offers Print or Save as PDF, portrait or landscape, with tables fitted to the page.',['objectives','management_review'],LIVE],
     ['R103','2026-12-15','Sales budget and results calculate and save as you type','On the Budgets and Results page the achieved percentage, gross profit percentage and an all-lines total now update as figures are typed, and the figures save by themselves a moment later. A save that fails is now shown clearly and the figures stay on screen, instead of a Saved message appearing regardless. A warning shows when both the Total row and product rows are filled in.',['sales'],LIVE],
@@ -61885,8 +61889,8 @@ W.asset_watchman.ask = 'Can you show a client how the condition of their equipme
   const mmss = t => Math.floor(t/60) + ':' + String(Math.floor(t%60)).padStart(2,'0');
   const esc = x => String(x).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
   let cur = null;
-  function closeVideo(){ if(!cur) return; try{ cur.v.pause(); cur.v.removeAttribute('src'); cur.v.load(); }catch(e){} document.removeEventListener('keydown', cur.k, true); cur.root.remove(); if(cur.blob) URL.revokeObjectURL(cur.blob); cur = null; }
-  function playVideo(entry, title, o){
+  function closeVideo(){ if(!cur) return; try{ window.dispatchEvent(new CustomEvent('wm-video-close', { detail:{ key:cur.key } })); }catch(e){} try{ cur.v.pause(); cur.v.removeAttribute('src'); cur.v.load(); }catch(e){} document.removeEventListener('keydown', cur.k, true); cur.root.remove(); if(cur.blob) URL.revokeObjectURL(cur.blob); cur = null; }
+  function playVideo(entry, title, o, key){
     closeVideo();
     const root = document.createElement('div'); root.className = 'wmv';
     root.innerHTML = '<div class="wmv-h"><b>' + esc(title) + ' <span style="font-weight:400;color:#8f97b8">· ' + esc(entry.d) + '</span></b>'
@@ -61898,7 +61902,8 @@ W.asset_watchman.ask = 'Can you show a client how the condition of their equipme
     const v = root.querySelector('#wmv-vd'), links = [...root.querySelectorAll('.wmv-c a')];
     const k = e => { if(e.key === 'Escape' && !document.fullscreenElement){ e.stopPropagation(); closeVideo(); } };
     document.addEventListener('keydown', k, true);
-    cur = { root, v, k, blob:null };
+    cur = { root, v, k, blob:null, key:key };
+    try{ window.dispatchEvent(new CustomEvent('wm-video-open', { detail:{ key:key, video:v, root:root, title:title } })); }catch(e){}
     let failed = false;
     v.addEventListener('error', () => { if(failed) return; failed = true; closeVideo(); toast('The video is not available yet, so the interactive presentation is opening instead.', 'info'); orig(Object.assign({}, o, { noVideo:true })); });
     v.src = BASE + encodeURIComponent(entry.f) + '.mp4';
@@ -61920,10 +61925,284 @@ W.asset_watchman.ask = 'Can you show a client how the condition of their equipme
   window.WMTutorial.open = function(o){
     o = o || {};
     if(o.noVideo || o.module) return orig(o);
-    if(o.lesson){ const e = MAN.lessons[o.lesson]; if(!e) return orig(o); const m = (window.WM_MODS || []).find(x => x.id === o.lesson); playVideo(e, 'Module Training: ' + ((m && m.n) || o.lesson), o); return; }
-    playVideo(MAN.complete, 'Complete Watchman Tutorial', o);
+    if(o.lesson && o.lesson !== '__main'){ const e = MAN.lessons[o.lesson]; if(!e) return orig(o); const m = (window.WM_MODS || []).find(x => x.id === o.lesson); playVideo(e, 'Module Training: ' + ((m && m.n) || o.lesson), o, o.lesson); return; }
+    playVideo(MAN.complete, 'Complete Watchman Tutorial', o, 'complete');
   };
   window.WMVideoManifest = MAN;
+})();
+
+
+/* ============================================================================
+   R106: Module access forms: dependency hints and automatic prerequisite ticks (same rules as Admin Console v72).
+   ============================================================================ */
+(function(){
+  const NEEDS = { crm:['customers'], projects:['tasks'], infosec_incidents:['nonconformances'] };
+  const HINT = {
+    crm:'Needs Customers (ticked for you).',
+    projects:'Needs Tasks (ticked for you). Anyone with Tasks also gets Project Management.',
+    infosec_incidents:'Needs Nonconformances (ticked for you).',
+    bplan:'For Managers, or people who also have Management Review.',
+    edu:'For Managers, or people who also have Management Review.',
+    disciplinary:'Managers only, who also have Personnel.'
+  };
+  window.wmDepHint = key => HINT[key] ? '<span style="display:block;font-size:10.5px;color:#7a8499;line-height:1.3">' + HINT[key] + '</span>' : '';
+  document.addEventListener('change', e => {
+    const cb = e.target; if(!cb || cb.type !== 'checkbox' || !cb.classList) return;
+    if(!cb.classList.contains('admin-inv-module-cb') && ![...cb.classList].some(c => c.indexOf('admin-edit-module-cb-') === 0)) return;
+    const scope = cb.closest('div[style*="grid"]') || document;
+    const box = k => scope.querySelector('input[type=checkbox][value="' + k + '"]');
+    const name = k => { const b = box(k), l = b && b.parentElement && b.parentElement.querySelector('label'); return l ? (l.firstChild ? l.firstChild.textContent.trim() : k) : k; };
+    if(cb.checked && NEEDS[cb.value]){
+      const added = NEEDS[cb.value].filter(k => { const b = box(k); if(b && !b.checked){ b.checked = true; return true; } return false; });
+      if(added.length) toast(name(cb.value) + ' needs ' + added.map(name).join(', ') + ', so it was ticked too.', 'success');
+    } else if(!cb.checked){
+      const gone = Object.keys(NEEDS).filter(k => NEEDS[k].includes(cb.value)).filter(k => { const b = box(k); if(b && b.checked){ b.checked = false; return true; } return false; });
+      if(gone.length) toast(gone.map(name).join(', ') + ' needs ' + name(cb.value) + ', so it was unticked too.', 'success');
+    }
+  });
+})();
+
+
+/* ============================================================================
+   R107: Watchman training attendance. The Complete Tutorial (induction) and each module training video are tracked as the person watches,
+   a certificate of attendance is issued at 90% watched, the result shows in Personnel and Competence (record and matrix) and in the
+   Training register, and a training plan is prepared automatically with one completion date that an administrator can amend.
+   Needs qashe-watchman-schema-r107-watchman-training.sql. The floating Tutorial button now shows on the Overview page only.
+   ============================================================================ */
+(function(){
+  const E = s => escapeHtml(s == null ? '' : String(s));
+  const arr = a => Array.isArray(a) ? a : [];
+  const MAN = () => window.WMVideoManifest || { complete:null, lessons:{} };
+  const NEED = 90;
+  const SQLM = ' (run the R107 SQL first)';
+  const sb = () => STATE.supabase;
+  const today = () => new Date().toISOString().slice(0, 10);
+  const addDays = (iso, n) => { const d = new Date(iso + 'T12:00:00'); d.setDate(d.getDate() + n); return d.toISOString().slice(0, 10); };
+  const isAdm = () => STATE.myRole === 'admin' || !!(STATE.profile && STATE.profile.is_platform_staff);
+  const isMgr = () => isAdm() || STATE.myRole === 'manager';
+  const me = () => arr(STATE.personnel).find(p => p.linked_profile_id === (STATE.user && STATE.user.id)) || null;
+  const lessonId = key => key === 'complete' ? '__main' : key;
+  const keyOfLesson = lid => lid === '__main' ? 'complete' : lid;
+  const modName = key => { const m = arr(window.WM_MODS).find(x => x.id === key); return m ? m.n : key; };
+  const titleOf = key => key === 'complete' ? 'QaSHE Watchman: Complete Tutorial (Induction)' : 'QaSHE Watchman Module Training: ' + modName(key);
+  const shortOf = key => key === 'complete' ? 'Complete Tutorial (induction)' : modName(key);
+  const durMin = key => { const e = key === 'complete' ? MAN().complete : MAN().lessons[key]; if(!e) return null; const m = /(\d+):(\d+)/.exec(e.d || ''); return m ? Math.max(1, Math.round(+m[1] + +m[2] / 60)) : null; };
+  const fd = d => d ? new Date(String(d).slice(0, 10) + 'T12:00:00').toLocaleDateString('en-GB', { day:'2-digit', month:'short', year:'numeric' }) : '—';
+
+  /* ---------- floating Tutorial button: Overview only ---------- */
+  { const st = document.createElement('style'); st.textContent = 'body[data-wm-mod]:not([data-wm-mod="overview"]) #wm-tut-btn{display:none!important}'; document.head.appendChild(st);
+    const set = () => { try{ document.body.dataset.wmMod = STATE.currentModule || 'overview'; }catch(e){} };
+    { const _s = showModule; showModule = window.showModule = function(mod){ const r = _s.apply(this, arguments); try{ document.body.dataset.wmMod = mod || STATE.currentModule || 'overview'; }catch(e){} return r; }; }
+    setTimeout(set, 800); }
+
+  /* ---------- data ---------- */
+  STATE._wvp = STATE._wvp || {}; STATE._wvCourses = STATE._wvCourses || [];
+  const pk = (pid, key) => pid + '|' + key;
+  async function loadProgress(){
+    try{ const r = await sb().from('watchman_video_progress').select('*').eq('organisation_id', STATE.org.id);
+      if(r.error){ STATE._wvMissing = true; return; } STATE._wvMissing = false; STATE._wvp = {}; arr(r.data).forEach(x => { STATE._wvp[pk(x.personnel_id, x.video_key)] = x; }); }catch(e){}
+  }
+  async function loadWvCourses(){
+    try{ const r = await sb().from('training_courses').select('*').eq('organisation_id', STATE.org.id);
+      if(!r.error){ STATE._wvCourses = arr(r.data);
+        STATE.trCourses = STATE.trCourses || []; arr(r.data).forEach(c => { if(!STATE.trCourses.some(x => x.id === c.id)) STATE.trCourses.push(c); }); } }catch(e){}
+  }
+  const courseFor = key => arr(STATE._wvCourses).find(c => c.material_kind === 'lesson' && c.lesson_id === lessonId(key)) || null;
+  async function ensureCourse(key){
+    let c = courseFor(key); if(c) return c;
+    if(!isMgr()) return null;
+    const n = arr(STATE._wvCourses).length + 1;
+    const row = { organisation_id:STATE.org.id, ref_code:'TC-W' + String(n).padStart(3, '0'), title:titleOf(key), description:key === 'complete' ? 'Induction: the narrated Complete Watchman Tutorial. Everyone watches it in full.' : 'The narrated module training video for ' + modName(key) + '.', delivery_type:'internal', material_kind:'lesson', lesson_id:lessonId(key), duration_minutes:durMin(key), created_by:STATE.user.id };
+    const r = await sb().from('training_courses').insert(row).select().single();
+    if(r.error){ console.warn('R107 course', r.error); return null; }
+    STATE._wvCourses.push(r.data); STATE.trCourses = STATE.trCourses || []; STATE.trCourses.push(r.data); return r.data;
+  }
+  const recFor = (pid, key) => { const c = courseFor(key); return c ? arr(STATE.training).find(t => t.personnel_id === pid && t.course_id === c.id) || null : null; };
+
+  /* ---------- who is allocated what ---------- */
+  const INV = { infosec:'soa', security:'account_security', processes:'process_flowcharts' };
+  const lessonOfModule = m => (typeof wmLessonFor === 'function' ? wmLessonFor(m) : null) || (MAN().lessons[m] ? m : null);
+  function allocFor(person, members){
+    const keys = ['complete']; if(!person || !person.linked_profile_id) return keys;
+    const mem = arr(members).find(m => m.user_id === person.linked_profile_id && (m.status == null || m.status === 'active')); if(!mem) return keys;
+    const L = MAN().lessons, on = lid => { const m = INV[lid] || lid; try{ return typeof orgHasModule === 'function' ? orgHasModule(m) !== false : true; }catch(e){ return true; } };
+    const acc = arr(mem.module_access).filter(k => k !== 'cal_v1' && k !== 'people_all');
+    const legacyAll = mem.role === 'manager' && !arr(mem.module_access).includes('cal_v1');
+    if(mem.role === 'admin' || legacyAll) Object.keys(L).forEach(lid => { if(on(lid)) keys.push(lid); });
+    else acc.forEach(m => { const lid = lessonOfModule(m); if(lid && L[lid] && !keys.includes(lid) && on(lid)) keys.push(lid); });
+    return keys;
+  }
+  async function loadMembers(){
+    try{ const r = await sb().from('organisation_members').select('user_id, role, status, module_access').eq('organisation_id', STATE.org.id); if(!r.error) return arr(r.data); }catch(e){}
+    return arr(STATE.members);
+  }
+
+  /* ---------- the training plan ---------- */
+  async function getPlan(){ try{ const r = await sb().from('watchman_training_plan').select('*').eq('organisation_id', STATE.org.id).maybeSingle(); if(r.error){ STATE._wvMissing = true; return null; } STATE._wvPlan = r.data || null; return STATE._wvPlan; }catch(e){ return null; } }
+  window.wvPrepPlan = async function(opts){
+    opts = opts || {}; if(!isMgr() || !STATE.org) return;
+    if(STATE._wvBusy) return; STATE._wvBusy = true;
+    try{
+      await loadWvCourses(); await loadProgress(); let plan = await getPlan();
+      if(STATE._wvMissing){ if(!opts.auto) toast('The Watchman training plan needs the R107 SQL first.', 'error'); return; }
+      if(!plan){ const d = addDays(today(), 30); const r = await sb().from('watchman_training_plan').upsert({ organisation_id:STATE.org.id, due_date:d, prepared_by:STATE.user.id, updated_at:new Date().toISOString() }, { onConflict:'organisation_id' }).select().single(); if(r.error){ if(!opts.auto) toast('Could not save the plan: ' + r.error.message, 'error'); return; } plan = STATE._wvPlan = r.data; }
+      const due = plan.due_date >= today() ? plan.due_date : addDays(today(), 30);
+      const people = arr(STATE.personnel).filter(p => p.status === 'active'); const members = await loadMembers();
+      await loadTraining();
+      const need = []; people.forEach(p => allocFor(p, members).forEach(k => need.push([p, k])));
+      const keys = [...new Set(need.map(x => x[1]))]; for(const k of keys){ await ensureCourse(k); }
+      const have = new Set(arr(STATE.training).map(t => t.personnel_id + '|' + t.course_id));
+      const rows = [];
+      need.forEach(([p, k]) => { const c = courseFor(k); if(!c || have.has(p.id + '|' + c.id)) return; rows.push({ organisation_id:STATE.org.id, personnel_id:p.id, training_required:c.title, delivery_type:'internal', due_date:due, course_id:c.id, comments:'', created_by:STATE.user.id }); });
+      let made = 0;
+      for(let i = 0; i < rows.length; i += 150){ const r = await sb().from('training_records').insert(rows.slice(i, i + 150)); if(r.error){ toast('Could not add training lines: ' + r.error.message, 'error'); break; } made += Math.min(150, rows.length - i); }
+      const rec = await wvReconcile();
+      await loadTraining(); try{ updateNavBadges(); }catch(e){}
+      if(made || rec){ toast((made ? 'Watchman training plan: ' + made + ' training line' + (made === 1 ? '' : 's') + ' added for ' + people.length + ' people, due ' + fd(due) + '. ' : '') + (rec ? rec + ' completed video' + (rec === 1 ? '' : 's') + ' recorded.' : ''), 'success'); }
+      else if(!opts.auto) toast('The Watchman training plan is up to date. Completion date: ' + fd(due) + '.', 'success');
+      try{ renderTrainingTable(); }catch(e){}
+    }catch(e){ console.warn('R107 plan', e); }
+    finally{ STATE._wvBusy = false; }
+  };
+  /* videos watched in full whose training line is still open (for example when the line did not exist yet) */
+  async function wvReconcile(){
+    let n = 0;
+    for(const x of Object.values(STATE._wvp)){
+      if(!x.completed_at) continue; const t = recFor(x.personnel_id, x.video_key); if(!t || t.status === 'completed') continue;
+      if(await markDone(t, x, x.user_id || STATE.user.id)) n++;
+    }
+    return n;
+  }
+  async function markDone(t, prog, by){
+    const now = new Date().toISOString(), s = prog.started_at || now, endd = prog.completed_at || now;
+    const row = { started_at:s, ended_at:endd, completion_comment:'Watched the narrated Watchman video in full (' + (prog.percent || NEED) + '% of the video played, tracked by the player). Completed automatically.', understanding_confirmed:true, completed_by:by, recorded_on_behalf:false, status:'completed', completed_date:String(endd).slice(0, 10) };
+    const r = await sb().from('training_records').update(row).eq('id', t.id);
+    if(r.error){ console.warn('R107 complete', r.error); return false; }
+    Object.assign(t, row); return true;
+  }
+  window.wvChangeDate = function(){
+    if(!isAdm()) return; const d = (STATE._wvPlan && STATE._wvPlan.due_date) || addDays(today(), 30);
+    kpiOverlay('<h3 style="font-family:Arial,Helvetica,sans-serif;margin:0 0 8px;">Watchman training: completion date</h3><p style="font-size:12.5px;color:#556;margin:0 0 10px;">Everyone\'s open Watchman training lines (the Complete Tutorial and each module video) take this date. Completed training is not changed.</p><input type="date" id="wv-pd" value="' + E(d) + '" style="padding:8px;border:1px solid #ccc;border-radius:8px;"> <button class="btn-primary" onclick="wvSaveDate()">Save date</button> <button class="btn-small" onclick="kpiCloseOverlay()">Cancel</button>');
+  };
+  window.wvSaveDate = async function(){
+    const d = (document.getElementById('wv-pd') || {}).value; if(!d){ toast('Choose a date.', 'error'); return; }
+    await loadWvCourses();
+    const r = await sb().from('watchman_training_plan').upsert({ organisation_id:STATE.org.id, due_date:d, prepared_by:STATE.user.id, updated_at:new Date().toISOString() }, { onConflict:'organisation_id' }).select().single();
+    if(r.error){ toast('Could not save the date: ' + r.error.message + SQLM, 'error'); return; }
+    STATE._wvPlan = r.data; const ids = arr(STATE.training).filter(t => arr(STATE._wvCourses).some(c => c.id === t.course_id) && t.status !== 'completed').map(t => t.id);
+    for(let i = 0; i < ids.length; i += 150){ const u = await sb().from('training_records').update({ due_date:d }).in('id', ids.slice(i, i + 150)); if(u.error){ toast('Some lines could not be changed: ' + u.error.message, 'error'); break; } }
+    kpiCloseOverlay(); await loadTraining(); try{ renderTrainingTable(); }catch(e){} toast('Completion date set to ' + fd(d) + ' for ' + ids.length + ' open line' + (ids.length === 1 ? '' : 's') + '.', 'success');
+  };
+
+  /* ---------- tracking inside the video player ---------- */
+  const merge = rs => { const a = rs.map(r => [r[0], r[1]]).sort((x, y) => x[0] - y[0]), o = []; a.forEach(r => { const l = o[o.length - 1]; if(l && r[0] <= l[1] + 1) l[1] = Math.max(l[1], r[1]); else o.push(r); }); return o; };
+  const covered = rs => Math.round(rs.reduce((s, r) => s + (r[1] - r[0]), 0));
+  let tr = null;
+  async function saveProg(final){
+    if(!tr || !tr.dirty && !final) return; const v = tr.v, dur = Math.round(v.duration || tr.dur || 0); if(!dur) return;
+    tr.ranges = merge(tr.ranges); const sec = covered(tr.ranges), pct = Math.min(100, Math.round(sec / dur * 100)); tr.dirty = false;
+    const old = STATE._wvp[pk(tr.pid, tr.key)];
+    const row = { organisation_id:STATE.org.id, personnel_id:tr.pid, user_id:STATE.user.id, video_key:tr.key, ranges:tr.ranges, seconds_watched:sec, duration_seconds:dur, percent:pct, last_position:Math.round(v.currentTime || 0), updated_at:new Date().toISOString() };
+    if(!old) row.started_at = new Date().toISOString();
+    const justDone = pct >= NEED && !(old && old.completed_at); if(justDone) row.completed_at = new Date().toISOString();
+    const r = await sb().from('watchman_video_progress').upsert(row, { onConflict:'organisation_id,personnel_id,video_key' }).select().single();
+    if(r.error){ if(!tr.warned){ tr.warned = true; toast('Your progress could not be saved' + SQLM + '.', 'error'); } return; }
+    STATE._wvp[pk(tr.pid, tr.key)] = r.data; setBadge(pct, !!r.data.completed_at);
+    if(justDone) await finish(r.data);
+  }
+  function setBadge(pct, done){ const b = document.getElementById('wmv-att'); if(!b) return; b.innerHTML = done ? '<b style="color:#6fe39a">Attendance recorded</b> (' + pct + '% watched)' : 'Attendance: <b>' + pct + '%</b> watched, ' + NEED + '% needed for the certificate'; }
+  async function finish(prog){
+    try{
+      await loadTraining(); await loadWvCourses(); let t = recFor(prog.personnel_id, prog.video_key);
+      if(!t && isMgr()){ const c = await ensureCourse(prog.video_key); if(c){ const ins = await sb().from('training_records').insert({ organisation_id:STATE.org.id, personnel_id:prog.personnel_id, training_required:c.title, delivery_type:'internal', due_date:today(), course_id:c.id, comments:'', created_by:STATE.user.id }).select().single(); if(!ins.error){ t = ins.data; STATE.training.push(t); } } }
+      if(t && t.status !== 'completed') await markDone(t, prog, STATE.user.id);
+      try{ renderTrainingTable(); }catch(e){}
+      const h = document.querySelector('.wmv-h'); 
+      if(t && t.status === 'completed' && h && !document.getElementById('wmv-cert')){ const b = document.createElement('button'); b.id = 'wmv-cert'; b.textContent = 'View my certificate'; b.onclick = () => { if(typeof wmTrCertificate === 'function') wmTrCertificate(t.id); }; h.insertBefore(b, h.querySelector('#wmv-sp')); }
+      toast(t ? 'Attendance recorded. Your certificate of attendance is ready under Training.' : 'Attendance recorded. Your administrator will add it to the training register.', 'success');
+    }catch(e){ console.warn('R107 finish', e); }
+  }
+  window.addEventListener('wm-video-open', async ev => {
+    const d = ev.detail || {}, v = d.video, key = d.key; if(!v || !key) return;
+    const p = me(), h = d.root && d.root.querySelector('.wmv-h'); if(!h) return;
+    const badge = document.createElement('span'); badge.id = 'wmv-att'; badge.style.cssText = 'font-size:12px;color:#dfe3f2;flex:1;min-width:200px'; h.insertBefore(badge, h.querySelector('#wmv-sp'));
+    if(!p){ badge.textContent = 'Viewing only: attendance is recorded for people with a linked personnel record.'; return; }
+    await loadProgress(); await loadTraining(); await loadWvCourses();
+    const old = STATE._wvp[pk(p.id, key)]; tr = { v, key, pid:p.id, ranges:arr(old && old.ranges).map(r => [r[0], r[1]]), last:null, dirty:false, dur:0, timer:null };
+    setBadge(old ? old.percent || 0 : 0, !!(old && old.completed_at));
+    const t0 = recFor(p.id, key); if(t0 && t0.status === 'completed' && h && !document.getElementById('wmv-cert')){ const b = document.createElement('button'); b.id = 'wmv-cert'; b.textContent = 'View my certificate'; b.onclick = () => wmTrCertificate(t0.id); h.insertBefore(b, h.querySelector('#wmv-sp')); }
+    v.addEventListener('loadedmetadata', () => { tr && (tr.dur = v.duration); if(old && old.last_position > 10 && old.last_position < v.duration - 15 && !(old.completed_at)){ try{ v.currentTime = Math.max(0, old.last_position - 3); }catch(e){} } });
+    v.addEventListener('timeupdate', () => { if(!tr) return; const t = v.currentTime; if(!v.paused && !v.seeking && tr.last != null && t >= tr.last && t - tr.last <= 1.6){ tr.ranges.push([tr.last, t]); tr.dirty = true; } tr.last = t; });
+    v.addEventListener('seeking', () => { if(tr) tr.last = null; }); v.addEventListener('pause', () => saveProg(false)); v.addEventListener('ended', () => saveProg(true));
+    tr.timer = setInterval(() => saveProg(false), 15000);
+  });
+  window.addEventListener('wm-video-close', async () => { if(!tr) return; clearInterval(tr.timer); tr.dirty = true; try{ await saveProg(true); }catch(e){} tr = null; });
+
+  /* ---------- Personnel and Competence: the person's Watchman training ---------- */
+  function statusOf(p, key){
+    const x = STATE._wvp[pk(p.id, key)], t = recFor(p.id, key);
+    if(t && t.status === 'completed') return { s:'done', date:t.completed_date, t, pct:(x && x.percent) || 100 };
+    if(x && x.completed_at) return { s:'done', date:String(x.completed_at).slice(0, 10), t, pct:x.percent };
+    if(x && x.percent > 0) return { s:'prog', pct:x.percent, t, due:t && t.due_date };
+    return { s:'none', t, due:t && t.due_date, pct:0 };
+  }
+  async function personCard(id){
+    const slot = document.getElementById('pers-detail-slot'); const p = arr(STATE.personnel).find(x => x.id === id); if(!slot || !p || document.getElementById('wv-person-card')) return;
+    await loadProgress(); await loadWvCourses(); const members = await loadMembers();
+    const keys = allocFor(p, members); arr(STATE.training).filter(t => arr(STATE._wvCourses).some(c => c.id === t.course_id) && t.personnel_id === id).forEach(t => { const c = arr(STATE._wvCourses).find(c => c.id === t.course_id); const k = keyOfLesson(c.lesson_id); if(!keys.includes(k)) keys.push(k); });
+    Object.keys(STATE._wvp).filter(x => x.startsWith(id + '|')).forEach(x => { const k = x.split('|')[1]; if(!keys.includes(k)) keys.push(k); });
+    const mine = me() && me().id === id;
+    const rows = keys.map(k => { const s = statusOf(p, k);
+      const st = s.s === 'done' ? '<b style="color:#1B8E3E">Completed ' + E(fd(s.date)) + '</b>' : s.s === 'prog' ? '<span style="color:#9A5A00">' + s.pct + '% watched</span>' : '<span style="color:#777">Not started' + (s.due ? ' · due ' + E(fd(s.due)) : '') + '</span>';
+      const acts = [];
+      if(mine && MAN().lessons && (k === 'complete' || MAN().lessons[k])) acts.push('<button class="btn-small" onclick="WMTutorial.open(' + (k === 'complete' ? '{}' : '{lesson:\'' + E(k) + '\'}') + ')">&#9654; ' + (s.s === 'done' ? 'Watch again' : 'Watch') + '</button>');
+      if(s.t && s.t.status === 'completed') acts.push('<button class="btn-small" onclick="wmTrCertificate(\'' + s.t.id + '\')">Certificate</button>');
+      else if(s.t && isMgr()) acts.push('<button class="btn-small" onclick="wmTrOpen(\'' + s.t.id + '\')" title="Open the training line, for example to record attendance on their behalf">Record attendance</button>');
+      return '<tr><td>' + E(shortOf(k)) + '</td><td>' + st + '</td><td style="text-align:right;white-space:nowrap">' + acts.join(' ') + '</td></tr>'; }).join('');
+    const done = keys.filter(k => statusOf(p, k).s === 'done').length;
+    const html = '<div class="detail-card" id="wv-person-card" style="margin-top:14px;padding:16px 20px;"><div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:8px;"><h3 style="margin:0;flex:1;">Watchman training: tutorial and module videos</h3><span style="font-size:12px;color:var(--text-faint)">' + done + ' of ' + keys.length + ' completed</span></div>'
+      + '<p style="font-size:12px;color:#667;margin:0 0 8px;">The Complete Tutorial is the induction for everyone. Module videos cover the modules this person is allocated. Attendance is recorded as the video plays, a certificate of attendance is issued once ' + NEED + '% has been watched, and the result shows in the Competence Matrix and the Training register.' + (p.linked_profile_id ? '' : ' This person has no Watchman login: their leader records attendance for them.') + '</p>'
+      + '<table style="width:100%"><tr><th>Video</th><th>Status</th><th></th></tr>' + rows + '</table></div>';
+    const det = slot.querySelector('.detail-card'); if(det) det.insertAdjacentHTML('afterend', html); else slot.insertAdjacentHTML('beforeend', html);
+  }
+  { const _o = openPersonDetail; openPersonDetail = window.openPersonDetail = async function(id){ const r = await _o.apply(this, arguments); setTimeout(() => { personCard(id).catch(e => console.warn('R107 card', e)); }, 60); return r; }; }
+
+  /* ---------- Competence matrix: Watchman training ---------- */
+  function matrixHtml(){
+    const people = arr(STATE.personnel).filter(p => p.status === 'active');
+    const keys = []; const lessonKeys = arr(STATE._wvCourses).map(c => keyOfLesson(c.lesson_id));
+    ['complete'].concat(Object.keys(MAN().lessons).sort((a, b) => modName(a).localeCompare(modName(b)))).forEach(k => { if(lessonKeys.includes(k) && !keys.includes(k)) keys.push(k); });
+    if(!keys.length) return '<div class="detail-card" id="wv-matrix" style="margin-top:16px;padding:14px 18px;"><h3 style="margin:0 0 6px;">Watchman training matrix</h3><p style="font-size:12.5px;color:#667;margin:0;">' + (isMgr() ? 'No Watchman training plan yet. Open Training to prepare it, or <a href="#" onclick="wvPrepPlan();return false;" style="color:var(--red)">prepare it now</a>.' : 'No Watchman training has been planned yet.') + '</p></div>';
+    const cell = (p, k) => { const t = recFor(p.id, k), s = statusOf(p, k); if(!t && s.s === 'none') return '<td style="text-align:center;color:var(--text-faint)">&mdash;</td>';
+      if(s.s === 'done') return '<td style="text-align:center;" title="Completed ' + E(fd(s.date)) + '"><span style="color:#1B8E3E;font-weight:700">&#10003;</span></td>';
+      if(s.s === 'prog') return '<td style="text-align:center;font-size:11px;color:#9A5A00" title="Watching in progress">' + s.pct + '%</td>';
+      const od = t && t.due_date && t.due_date < today(); return '<td style="text-align:center;font-size:11px;color:' + (od ? '#C0392B' : '#777') + '" title="Due ' + E(fd(t && t.due_date)) + '">' + (od ? 'Overdue' : 'Due') + '</td>'; };
+    return '<div class="detail-card" id="wv-matrix" style="margin-top:16px;padding:14px 18px;"><div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:6px;"><h3 style="margin:0;flex:1;">Watchman training matrix</h3>' + (isMgr() ? '<button class="btn-small" onclick="wvPrepPlan()">Update the training plan</button>' : '') + '</div>'
+      + '<div style="overflow-x:auto"><table style="min-width:' + (260 + keys.length * 84) + 'px"><tr><th style="position:sticky;left:0;background:var(--grey-tint);z-index:2">Person</th>' + keys.map(k => '<th style="text-align:center;font-size:11px;">' + E(k === 'complete' ? 'Complete Tutorial' : modName(k)) + '</th>').join('') + '</tr>'
+      + people.map(p => '<tr><td class="strong" style="position:sticky;left:0;background:#fff;z-index:1;"><a href="#" onclick="openPersonDetail(\'' + p.id + '\');return false;" style="color:var(--text)">' + E(p.full_name) + '</a></td>' + keys.map(k => cell(p, k)).join('') + '</tr>').join('') + '</table></div>'
+      + '<p style="font-size:11px;color:var(--text-faint);margin:8px 0 0;">&#10003; completed (watched at least ' + NEED + '%) &middot; % in progress &middot; Due or Overdue = planned, not yet completed &middot; &mdash; not allocated.</p></div>';
+  }
+  { const _m = renderPersonnelMatrix; renderPersonnelMatrix = window.renderPersonnelMatrix = function(){
+      const r = _m.apply(this, arguments);
+      try{ const wrap = document.getElementById('pers-matrix-inner'); if(wrap){ const draw = () => { const w = document.getElementById('pers-matrix-inner'); if(!w) return; const old = document.getElementById('wv-matrix'); if(old) old.remove(); w.insertAdjacentHTML('afterend', matrixHtml()); };
+        if(!STATE._wvLoaded){ STATE._wvLoaded = true; Promise.all([loadProgress(), loadWvCourses(), loadTraining()]).then(draw).catch(() => {}); } else draw(); } }catch(e){ console.warn('R107 matrix', e); }
+      return r; }; }
+
+  /* ---------- Training register: plan panel, and the automatic plan ---------- */
+  function planCard(){
+    const wrap = document.getElementById('training-table-wrap'); if(!wrap) return;
+    const keysAll = arr(STATE._wvCourses).map(c => c.id), recs = arr(STATE.training).filter(t => keysAll.includes(t.course_id));
+    const done = recs.filter(t => t.status === 'completed').length, due = STATE._wvPlan && STATE._wvPlan.due_date, od = recs.filter(t => t.status !== 'completed' && t.due_date && t.due_date < today()).length;
+    let el = document.getElementById('wv-plan-card'); if(!el){ wrap.insertAdjacentHTML('beforebegin', '<div id="wv-plan-card"></div>'); el = document.getElementById('wv-plan-card'); }
+    if(!recs.length && !isMgr()){ el.innerHTML = ''; return; }
+    el.innerHTML = '<div style="margin:0 0 12px;padding:11px 14px;border-radius:10px;background:#F4F7FB;border:1px solid #D9E2EE;font-size:12.5px;display:flex;gap:12px;align-items:center;flex-wrap:wrap;"><div style="flex:1;min-width:240px;"><b>Watchman training plan</b>: the Complete Tutorial for everyone, and the module videos for the modules each person is allocated. '
+      + (recs.length ? '<b>' + done + '</b> of <b>' + recs.length + '</b> completed' + (od ? ', <b style="color:#C0392B">' + od + ' overdue</b>' : '') + (due ? ', complete by <b>' + E(fd(due)) + '</b>' : '') + '.' : 'Not prepared yet.') + '</div>'
+      + (isMgr() ? '<button class="btn-small" onclick="wvPrepPlan()">' + (recs.length ? 'Update the plan' : 'Prepare the plan') + '</button>' : '') + (isAdm() && recs.length ? '<button class="btn-small" onclick="wvChangeDate()">Change completion date</button>' : '') + '</div>';
+  }
+  { const _r = renderTrainingTable; renderTrainingTable = window.renderTrainingTable = function(){ const r = _r.apply(this, arguments); try{ planCard(); }catch(e){} return r; }; }
+  { const _s = showModule; showModule = window.showModule = function(mod){ const r = _s.apply(this, arguments);
+      if(mod === 'training' && isMgr()){ Promise.all([loadWvCourses(), getPlan(), loadProgress()]).then(() => { try{ planCard(); }catch(e){} if(!STATE._wvAutoDone && !STATE._wvMissing){ STATE._wvAutoDone = true; setTimeout(() => wvPrepPlan({ auto:true }), 600); } }); }
+      return r; }; }
 })();
 
 </script>
