@@ -62098,27 +62098,33 @@ W.asset_watchman.ask = 'Can you show a client how the condition of their equipme
   const merge = rs => { const a = rs.map(r => [r[0], r[1]]).sort((x, y) => x[0] - y[0]), o = []; a.forEach(r => { const l = o[o.length - 1]; if(l && r[0] <= l[1] + 1) l[1] = Math.max(l[1], r[1]); else o.push(r); }); return o; };
   const covered = rs => Math.round(rs.reduce((s, r) => s + (r[1] - r[0]), 0));
   let tr = null;
-  async function saveProg(final){
-    if(!tr || !tr.dirty && !final) return; const v = tr.v, dur = Math.round(v.duration || tr.dur || 0); if(!dur) return;
-    tr.ranges = merge(tr.ranges); const sec = covered(tr.ranges), pct = Math.min(100, Math.round(sec / dur * 100)); tr.dirty = false;
-    const old = STATE._wvp[pk(tr.pid, tr.key)];
-    const row = { organisation_id:STATE.org.id, personnel_id:tr.pid, user_id:STATE.user.id, video_key:tr.key, ranges:tr.ranges, seconds_watched:sec, duration_seconds:dur, percent:pct, last_position:Math.round(v.currentTime || 0), updated_at:new Date().toISOString() };
+  async function saveProg(final, T){
+    T = T || tr; if(!T || !T.dirty && !final) return; const v = T.v, dur = Math.round(v.duration || T.dur || 0); if(!dur) return;
+    T.ranges = merge(T.ranges); const sec = covered(T.ranges), pct = Math.min(100, Math.round(sec / dur * 100)); T.dirty = false;
+    const old = STATE._wvp[pk(T.pid, T.key)];
+    const row = { organisation_id:STATE.org.id, personnel_id:T.pid, user_id:STATE.user.id, video_key:T.key, ranges:T.ranges, seconds_watched:sec, duration_seconds:dur, percent:pct, last_position:Math.round(v.currentTime || 0), updated_at:new Date().toISOString() };
     if(!old) row.started_at = new Date().toISOString();
     const justDone = pct >= NEED && !(old && old.completed_at); if(justDone) row.completed_at = new Date().toISOString();
     const r = await sb().from('watchman_video_progress').upsert(row, { onConflict:'organisation_id,personnel_id,video_key' }).select().single();
-    if(r.error){ if(!tr.warned){ tr.warned = true; toast('Your progress could not be saved' + SQLM + '.', 'error'); } return; }
-    STATE._wvp[pk(tr.pid, tr.key)] = r.data; setBadge(pct, !!r.data.completed_at);
-    if(justDone) await finish(r.data);
+    if(r.error){ if(!T.warned){ T.warned = true; toast('Your progress could not be saved' + SQLM + '.', 'error'); } return; }
+    STATE._wvp[pk(T.pid, T.key)] = r.data; setBadge(pct, !!r.data.completed_at);
+    if(justDone) await finish(r.data, T);
   }
   function setBadge(pct, done){ const b = document.getElementById('wmv-att'); if(!b) return; b.innerHTML = done ? '<b style="color:#6fe39a">Attendance recorded</b> (' + pct + '% watched)' : 'Attendance: <b>' + pct + '%</b> watched, ' + NEED + '% needed for the certificate'; }
-  async function finish(prog){
+  async function finish(prog, T){
     try{
       await loadTraining(); await loadWvCourses(); let t = recFor(prog.personnel_id, prog.video_key);
       if(!t && isMgr()){ const c = await ensureCourse(prog.video_key); if(c){ const ins = await sb().from('training_records').insert({ organisation_id:STATE.org.id, personnel_id:prog.personnel_id, training_required:c.title, delivery_type:'internal', due_date:today(), course_id:c.id, comments:'', created_by:STATE.user.id }).select().single(); if(!ins.error){ t = ins.data; STATE.training.push(t); } } }
       if(t && t.status !== 'completed') await markDone(t, prog, STATE.user.id);
       try{ renderTrainingTable(); }catch(e){}
+      if(t && t.status === 'completed' && document.getElementById('wm-trpage') && STATE._wvTrOpen === t.id && typeof wmTrOpen === 'function'){ try{ await wmTrOpen(t.id); }catch(e){} }
       const h = document.querySelector('.wmv-h'); 
       if(t && t.status === 'completed' && h && !document.getElementById('wmv-cert')){ const b = document.createElement('button'); b.id = 'wmv-cert'; b.textContent = 'View my certificate'; b.onclick = () => { if(typeof wmTrCertificate === 'function') wmTrCertificate(t.id); }; h.insertBefore(b, h.querySelector('#wmv-sp')); }
+      const vb = document.querySelector('.wmv-v');
+      if(vb && !document.getElementById('wmv-done')){ const d = document.createElement('div'); d.id = 'wmv-done'; d.style.cssText = 'position:absolute;top:70px;left:50%;transform:translateX(-50%);z-index:5;background:#1B8E3E;color:#fff;border-radius:12px;padding:12px 18px;font-size:14px;box-shadow:0 6px 24px rgba(0,0,0,.5);display:flex;gap:12px;align-items:center;max-width:90%';
+        d.innerHTML = '<span><b>Attendance recorded.</b> ' + (t && t.status === 'completed' ? 'Your certificate of attendance has been issued.' : 'Your administrator will add it to the training register.') + '</span>' + (t && t.status === 'completed' ? '<button style="background:#fff;color:#1B8E3E;border:0;border-radius:8px;padding:7px 12px;font-weight:700;cursor:pointer">View certificate</button>' : '') + '<button style="background:transparent;color:#fff;border:1px solid #fff8;border-radius:8px;padding:6px 10px;cursor:pointer">Keep watching</button>';
+        const bs = d.querySelectorAll('button'); if(t && t.status === 'completed'){ bs[0].onclick = () => { d.remove(); try{ wmTrCertificate(t.id); }catch(e){} }; bs[1].onclick = () => d.remove(); } else bs[0].onclick = () => d.remove();
+        vb.style.position = 'relative'; vb.appendChild(d); }
       toast(t ? 'Attendance recorded. Your certificate of attendance is ready under Training.' : 'Attendance recorded. Your administrator will add it to the training register.', 'success');
     }catch(e){ console.warn('R107 finish', e); }
   }
@@ -62128,15 +62134,20 @@ W.asset_watchman.ask = 'Can you show a client how the condition of their equipme
     const badge = document.createElement('span'); badge.id = 'wmv-att'; badge.style.cssText = 'font-size:12px;color:#dfe3f2;flex:1;min-width:200px'; h.insertBefore(badge, h.querySelector('#wmv-sp'));
     if(!p){ badge.textContent = 'Viewing only: attendance is recorded for people with a linked personnel record.'; return; }
     await loadProgress(); await loadTraining(); await loadWvCourses();
+    if(v.isConnected === false) return; /* closed while loading */
     const old = STATE._wvp[pk(p.id, key)]; tr = { v, key, pid:p.id, ranges:arr(old && old.ranges).map(r => [r[0], r[1]]), last:null, dirty:false, dur:0, timer:null };
     setBadge(old ? old.percent || 0 : 0, !!(old && old.completed_at));
     const t0 = recFor(p.id, key); if(t0 && t0.status === 'completed' && h && !document.getElementById('wmv-cert')){ const b = document.createElement('button'); b.id = 'wmv-cert'; b.textContent = 'View my certificate'; b.onclick = () => wmTrCertificate(t0.id); h.insertBefore(b, h.querySelector('#wmv-sp')); }
-    v.addEventListener('loadedmetadata', () => { tr && (tr.dur = v.duration); if(old && old.last_position > 10 && old.last_position < v.duration - 15 && !(old.completed_at)){ try{ v.currentTime = Math.max(0, old.last_position - 3); }catch(e){} } });
-    v.addEventListener('timeupdate', () => { if(!tr) return; const t = v.currentTime; if(!v.paused && !v.seeking && tr.last != null && t >= tr.last && t - tr.last <= 1.6){ tr.ranges.push([tr.last, t]); tr.dirty = true; } tr.last = t; });
-    v.addEventListener('seeking', () => { if(tr) tr.last = null; }); v.addEventListener('pause', () => saveProg(false)); v.addEventListener('ended', () => saveProg(true));
-    tr.timer = setInterval(() => saveProg(false), 15000);
+    if(v.duration) tr.dur = v.duration; v.addEventListener('loadedmetadata', () => { tr && (tr.dur = v.duration); if(old && old.last_position > 10 && old.last_position < v.duration - 15 && !(old.completed_at)){ try{ v.currentTime = Math.max(0, old.last_position - 3); }catch(e){} } });
+    const T = tr; v.addEventListener('timeupdate', () => { const t = v.currentTime; if(!v.paused && !v.seeking && T.last != null && t >= T.last && t - T.last <= 1.6){ T.ranges.push([T.last, t]); T.dirty = true; } T.last = t; });
+    v.addEventListener('seeking', () => { T.last = null; }); v.addEventListener('pause', () => saveProg(false, T)); v.addEventListener('ended', () => saveProg(true, T));
+    T.timer = setInterval(() => saveProg(false, T), 15000);
   });
-  window.addEventListener('wm-video-close', async () => { if(!tr) return; clearInterval(tr.timer); tr.dirty = true; try{ await saveProg(true); }catch(e){} tr = null; });
+  window.addEventListener('wm-video-close', async () => { const T = tr; if(!T) return; tr = null; clearInterval(T.timer); T.dirty = true; try{ await saveProg(true, T); }catch(e){} });
+
+  { const st2 = document.createElement('style'); st2.textContent = '#wm-cert-ov{z-index:100001!important}'; document.head.appendChild(st2);
+    if(typeof wmTrOpen === 'function'){ const _t = wmTrOpen; wmTrOpen = window.wmTrOpen = async function(id){ STATE._wvTrOpen = id; return _t.apply(this, arguments); }; }
+    if(typeof wmTrClose === 'function'){ const _c = wmTrClose; wmTrClose = window.wmTrClose = function(){ STATE._wvTrOpen = null; return _c.apply(this, arguments); }; } }
 
   /* ---------- Personnel and Competence: the person's Watchman training ---------- */
   function statusOf(p, key){
@@ -62149,6 +62160,7 @@ W.asset_watchman.ask = 'Can you show a client how the condition of their equipme
   async function personCard(id){
     const slot = document.getElementById('pers-detail-slot'); const p = arr(STATE.personnel).find(x => x.id === id); if(!slot || !p || document.getElementById('wv-person-card')) return;
     await loadProgress(); await loadWvCourses(); const members = await loadMembers();
+    if(document.getElementById('wv-person-card') || document.getElementById('pers-detail-slot') !== slot) return;
     const keys = allocFor(p, members); arr(STATE.training).filter(t => arr(STATE._wvCourses).some(c => c.id === t.course_id) && t.personnel_id === id).forEach(t => { const c = arr(STATE._wvCourses).find(c => c.id === t.course_id); const k = keyOfLesson(c.lesson_id); if(!keys.includes(k)) keys.push(k); });
     Object.keys(STATE._wvp).filter(x => x.startsWith(id + '|')).forEach(x => { const k = x.split('|')[1]; if(!keys.includes(k)) keys.push(k); });
     const mine = me() && me().id === id;
@@ -62160,11 +62172,15 @@ W.asset_watchman.ask = 'Can you show a client how the condition of their equipme
       else if(s.t && isMgr()) acts.push('<button class="btn-small" onclick="wmTrOpen(\'' + s.t.id + '\')" title="Open the training line, for example to record attendance on their behalf">Record attendance</button>');
       return '<tr><td>' + E(shortOf(k)) + '</td><td>' + st + '</td><td style="text-align:right;white-space:nowrap">' + acts.join(' ') + '</td></tr>'; }).join('');
     const done = keys.filter(k => statusOf(p, k).s === 'done').length;
-    const html = '<div class="detail-card" id="wv-person-card" style="margin-top:14px;padding:16px 20px;"><div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:8px;"><h3 style="margin:0;flex:1;">Watchman training: tutorial and module videos</h3><span style="font-size:12px;color:var(--text-faint)">' + done + ' of ' + keys.length + ' completed</span></div>'
+    const html = '<div class="detail-card" id="wv-person-card" style="margin:0 0 16px;padding:16px 20px;"><div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:8px;"><h3 style="margin:0;flex:1;">Watchman training: tutorial and module videos</h3><span style="font-size:12px;color:var(--text-faint)">' + done + ' of ' + keys.length + ' completed</span></div>'
       + '<p style="font-size:12px;color:#667;margin:0 0 8px;">The Complete Tutorial is the induction for everyone. Module videos cover the modules this person is allocated. Attendance is recorded as the video plays, a certificate of attendance is issued once ' + NEED + '% has been watched, and the result shows in the Competence Matrix and the Training register.' + (p.linked_profile_id ? '' : ' This person has no Watchman login: their leader records attendance for them.') + '</p>'
       + '<table style="width:100%"><tr><th>Video</th><th>Status</th><th></th></tr>' + rows + '</table></div>';
-    const det = slot.querySelector('.detail-card'); if(det) det.insertAdjacentHTML('afterend', html); else slot.insertAdjacentHTML('beforeend', html);
+    const att = document.getElementById('pers-att-card'), subs = document.getElementById('sub-positions-list');
+    if(att) att.insertAdjacentHTML('beforebegin', html);
+    else if(subs && subs.parentNode) subs.parentNode.insertAdjacentHTML('afterend', html);
+    else slot.insertAdjacentHTML('beforeend', html);
   }
+  window.wvPersonCard = personCard;
   { const _o = openPersonDetail; openPersonDetail = window.openPersonDetail = async function(id){ const r = await _o.apply(this, arguments); setTimeout(() => { personCard(id).catch(e => console.warn('R107 card', e)); }, 60); return r; }; }
 
   /* ---------- Competence matrix: Watchman training ---------- */
